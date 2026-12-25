@@ -1,0 +1,35 @@
+name: KmodLab
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -v
+      - run: sh -n kmodlab/init.sh
+  smoke:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装基础依赖
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 curl ca-certificates binutils kmod bc perl libelf1t64 libgnutls30t64 libglib2.0-0t64 libseccomp2 libudev1
+      - run: python3 -m kmodlab test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guest-logs
+          path: |
+            runs/*/*.log
+            runs/*/status.json

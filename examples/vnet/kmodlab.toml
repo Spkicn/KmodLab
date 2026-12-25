@@ -1,0 +1,7 @@
+[module]
+name = "labnet"
+
+[test]
+sysfs = ["/sys/class/net/lab0"]
+interface = "lab0"
+timeout = 90
