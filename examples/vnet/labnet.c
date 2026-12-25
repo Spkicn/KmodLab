@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* 仅在测试客体中创建一张丢弃出站帧的以太网卡。 */
+/* The guest's virtual Ethernet interface drops all outgoing frames. */
 #include <linux/etherdevice.h>
 #include <linux/module.h>
 #include <linux/netdevice.h>

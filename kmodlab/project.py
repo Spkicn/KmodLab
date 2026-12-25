@@ -26,35 +26,35 @@ def parse(path):
     mod = doc.get("module", {})
     test = doc.get("test", {})
     if not isinstance(mod, dict) or not isinstance(test, dict):
-        raise ValueError("module、test 必须是 TOML 表")
+        raise ValueError("[module] and [test] must be TOML tables.")
     unknown = ((doc.keys() - {"module", "test"}) | (mod.keys() - {"name", "source"})
                | (test.keys() - {"interface", "sysfs", "timeout", "alias_prefix"}))
     if unknown:
-        raise ValueError(f"未知配置项：{sorted(unknown)}")
+        raise ValueError(f"Unknown configuration keys: {', '.join(sorted(unknown))}")
     name = mod.get("name", "")
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", name):
-        raise ValueError("请填写 module.name（不含 .ko）")
+        raise ValueError("Set module.name to the module filename without the .ko extension.")
     src = mod.get("source", ".")
     if not isinstance(src, str) or not src:
-        raise ValueError("module.source 必须是目录路径")
+        raise ValueError("module.source must be a nonempty directory path.")
     source = config_path(src, path.parent)
     if not any((source / f).is_file() for f in ("Kbuild", "Makefile")):
-        raise ValueError(f"{source} 缺少 Kbuild 或 Makefile")
+        raise ValueError(f"No Kbuild or Makefile found in {source}")
     checks = test.get("sysfs", [])
     if not isinstance(checks, list) or not all(
         isinstance(s, str) and re.fullmatch(r"/sys/[\w:./+-]+", s) and ".." not in Path(s).parts
         for s in checks
     ):
-        raise ValueError("test.sysfs 必须是 /sys/ 下的路径列表")
+        raise ValueError("test.sysfs must be a list of paths under /sys/.")
     iface = test.get("interface", "")
     if not isinstance(iface, str) or not re.fullmatch(r"[\w.-]{0,15}", iface, re.ASCII):
-        raise ValueError("test.interface 格式不正确")
+        raise ValueError("test.interface accepts up to 15 ASCII letters, digits, dots, underscores or hyphens.")
     alias = test.get("alias_prefix", "")
     if not isinstance(alias, str):
-        raise ValueError("test.alias_prefix 必须是字符串")
+        raise ValueError("test.alias_prefix must be a string.")
     timeout = test.get("timeout", 90)
     if type(timeout) is not int or not 1 <= timeout <= 600:
-        raise ValueError("test.timeout 必须是 1–600 秒的整数")
+        raise ValueError("test.timeout must be an integer between 1 and 600 seconds.")
     return Project(source, name, tuple(checks), iface, alias, timeout)
 
 
@@ -65,7 +65,7 @@ def config_path(value, base=Path(".")):
 
 
 def load_order(target, dependencies):
-    """按硬依赖拓扑排序。modinfo 已排除编入内核的依赖。"""
+    """Load dependencies before their dependents. modinfo omits built-in modules."""
     done, visiting, ordered = set(), set(), []
 
     def visit(name):
@@ -73,7 +73,7 @@ def load_order(target, dependencies):
         if name in done:
             return
         if name in visiting:
-            raise ValueError(f"模块循环依赖：{name}")
+            raise ValueError(f"Circular dependency involving module {name}")
         visiting.add(name)
         for child in dependencies(name):
             visit(child)
@@ -93,8 +93,8 @@ def validate_log(log, version, project, modules):
     markers.append("KML_CHECKS_DONE")
     fault = re.search(r"KML_FAIL[^\n]*|Kernel panic|BUG:|Oops:|WARNING: CPU:", log)
     if fault:
-        raise RuntimeError(f"客体异常：{fault[0]}")
+        raise RuntimeError(f"Guest failure: {fault[0]}")
     lines = iter(log.splitlines())
     for marker in markers:
         if marker not in lines:
-            raise RuntimeError(f"缺少测试标记：{marker}")
+            raise RuntimeError(f"Missing or out-of-order guest marker: {marker}")

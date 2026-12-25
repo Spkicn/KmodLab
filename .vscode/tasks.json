@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "KmodLab · 测试示例网卡",
+      "label": "KmodLab: Test the virtual Ethernet driver",
       "type": "shell",
       "command": "python3 -m kmodlab test",
       "windows": { "command": ".\\kmodlab.cmd test" },

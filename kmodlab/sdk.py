@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""从 Ubuntu 的 APT 清单构建私有工具目录，不安装系统软件包。"""
+"""Build a local SDK from Ubuntu packages without installing them system-wide."""
 import fcntl
 import hashlib
 import os
@@ -29,13 +29,13 @@ libpixman-1-0 libpng16-16t64 libsasl2-2 libfuse3-4 libglib2.0-0t64 libmpfr6
 def preflight():
     osinfo = platform.freedesktop_os_release()
     if (osinfo["ID"], osinfo["VERSION_ID"], platform.machine()) != ("ubuntu", "26.04", "x86_64"):
-        raise RuntimeError("当前自动配置支持 Ubuntu 26.04 x86_64。")
+        raise RuntimeError("Automatic SDK setup requires Ubuntu 26.04 on x86_64.")
     missing = [name for name in REQUIRED if not shutil.which(name)]
     if missing:
-        raise RuntimeError("缺少基础命令，见 README：" + ", ".join(missing))
+        raise RuntimeError("Missing commands (see README.md): " + ", ".join(missing))
     CACHE.mkdir(mode=0o700, exist_ok=True)
     if CACHE.is_symlink() or CACHE.stat().st_uid != os.getuid() or CACHE.stat().st_mode & 0o077:
-        raise RuntimeError(f"请检查缓存目录的权限：{CACHE}")
+        raise RuntimeError(f"Check the ownership and permissions of {CACHE}. It must be a private directory.")
 
 
 def environment(sdk=SDK):
@@ -46,7 +46,7 @@ def environment(sdk=SDK):
 def kernel(sdk=SDK):
     version = (sdk / "kernel.release").read_text().strip()
     if not re.fullmatch(r"7\.0\.\d+-\d+-generic", version):
-        raise RuntimeError("缓存中的内核版本无效")
+        raise RuntimeError("Invalid kernel release in the SDK cache.")
     return version
 
 
@@ -55,7 +55,7 @@ def verify(sdk=SDK):
     for name in (f"boot/vmlinuz-{k}", f"usr/src/linux-headers-{k}/Makefile",
                  f"usr/lib/modules/{k}/kernel", "usr/bin/busybox", "usr/share/seabios/bios-256k.bin"):
         if not (sdk / name).exists():
-            raise RuntimeError(f"SDK 缺少 {name}")
+            raise RuntimeError(f"Missing SDK component: {name}")
     for tool in ("qemu-system-x86_64", "x86_64-linux-gnu-gcc", "make", "zstd", "cpio", "pahole"):
         subprocess.run([sdk / "usr/bin" / tool, "--version"], env=environment(sdk),
                        stdout=subprocess.DEVNULL, check=True)
@@ -68,7 +68,7 @@ def fetch(row, dest):
     path = urlsplit(uri).path.partition("/pool/")[2]
     if not (path and re.fullmatch(r"[a-f0-9]{128}", digest)
             and name == Path(name).name and name.endswith(".deb")):
-        raise RuntimeError(f"不支持的 APT 条目：{name}")
+        raise RuntimeError(f"Unsupported APT package entry: {name}")
     target = dest / name
     for base in ("https://archive.ubuntu.com/ubuntu", "https://mirrors.ustc.edu.cn/ubuntu"):
         proc = subprocess.run(["curl", "-fsSL", "--proto", "=https", "--connect-timeout", "12",
@@ -77,7 +77,7 @@ def fetch(row, dest):
             with target.open("rb") as f:
                 if hashlib.file_digest(f, "sha512").hexdigest() == digest:
                     return target
-    raise RuntimeError(f"{name} 下载或校验失败，请检查网络和 APT 索引")
+    raise RuntimeError(f"Could not download or verify {name}. Check your connection and APT indexes.")
 
 
 def setup():
@@ -94,15 +94,15 @@ def setup():
                                            text=True, env=env)
             match = re.search(r"Depends: linux-headers-(7\.0\.\d+-\d+-generic)\b", deps)
             if not match:
-                raise RuntimeError("找不到 Ubuntu 7.0 generic 内核，请检查 APT 索引")
+                raise RuntimeError("Ubuntu 7.0 generic kernel headers are unavailable. Refresh the APT indexes.")
             k = match[1]
             names = [f"linux-headers-{k.removesuffix('-generic')}", f"linux-headers-{k}",
                      f"linux-image-{k}", f"linux-modules-{k}", *PACKAGES]
             rows = subprocess.check_output(["apt-get", "--print-uris", "download", *names],
                                            cwd=tmp, env=env, text=True).splitlines()
             if len(rows) != len(names):
-                raise RuntimeError("APT 清单不完整")
-            print(f"准备 Linux {k}，下载并校验 {len(rows)} 个软件包…", flush=True)
+                raise RuntimeError("APT returned an incomplete package list.")
+            print(f"Downloading and verifying {len(rows)} packages for Linux {k}...", flush=True)
             with ThreadPoolExecutor(max_workers=5) as pool:
                 for package in pool.map(lambda row: fetch(row, Path(tmp)), rows):
                     subprocess.run(["dpkg-deb", "-x", package, root], check=True)

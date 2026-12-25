@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# 只在 QEMU 的 initramfs 中运行。
+# Run only inside the QEMU guest's initramfs.
 export PATH=/bin
 /bin/busybox --install -s /bin
 fail() {

@@ -14,7 +14,7 @@ from .project import load_order, validate_log
 def build(project, work, out, version, env):
     src = work / "src"
     if sdk.CACHE.is_relative_to(project.source):
-        raise ValueError("请将 module.source 指向独立的驱动源码目录")
+        raise ValueError("Choose a module.source directory that does not contain the SDK cache.")
     ignore = shutil.ignore_patterns(".git", "runs", "*.ko", "*.o", "*.mod", "*.mod.c",
                                     ".*.cmd", "Module.symvers", "modules.order", ".tmp_versions")
     shutil.copytree(project.source, src, ignore=ignore, symlinks=True)
@@ -27,16 +27,16 @@ def build(project, work, out, version, env):
         result.check_returncode()
     ko = src / (project.name + ".ko")
     if not ko.is_file():
-        raise RuntimeError(f"Kbuild 未生成 {ko.name}，请检查 module.name")
+        raise RuntimeError(f"Kbuild did not produce {ko.name}. Check module.name and obj-m.")
     info = subprocess.check_output(["modinfo", ko], text=True, env=env)
     (out / "modinfo.txt").write_text(info)
     fields = [s.partition(":") for s in info.splitlines()]
     meta = {k: v.strip() for k, _, v in fields}
     if meta.get("name") != project.module or not meta.get("vermagic", "").startswith(version + " "):
-        raise RuntimeError("模块名称或目标内核 ABI 不匹配")
+        raise RuntimeError("The module name or kernel release does not match the build target.")
     if project.alias_prefix and not any(
             k == "alias" and v.strip().startswith(project.alias_prefix) for k, _, v in fields):
-        raise RuntimeError(f"缺少 alias 前缀：{project.alias_prefix}")
+        raise RuntimeError(f"No module alias starts with {project.alias_prefix!r}.")
     return Path(shutil.copyfile(ko, out / ko.name))
 
 
@@ -66,7 +66,7 @@ def initramfs(project, ko, work, version, env):
             with dest.open("wb") as f:
                 subprocess.run(["zstd", "-dc", index[name]], env=env, stdout=f, check=True)
         else:
-            raise RuntimeError(f"找不到内核依赖 {name}，目前只支持发行版内置的依赖包")
+            raise RuntimeError(f"The Ubuntu kernel package does not include dependency {name}.")
         deps = subprocess.check_output(["modinfo", "-F", "depends", dest], env=env, text=True)
         return [d for d in deps.strip().split(",") if d]
 
@@ -102,7 +102,7 @@ def boot(project, work, out, version, env, order):
 def run(action, project, output):
     output.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=f"{project.name}-", dir=output))
-    print(f"结果目录 {out}", flush=True)
+    print(f"Results: {out}", flush=True)
     status = {"action": action, "module": project.name, "status": "running", "stage": "setup"}
 
     def save():
@@ -115,7 +115,7 @@ def run(action, project, output):
         version = sdk.setup()
         status.update(kernel=version, stage="build")
         save()
-        print(f"编译 {project.name}.ko · Linux {version}", flush=True)
+        print(f"Building {project.name}.ko for Linux {version}", flush=True)
         env = sdk.environment()
         with tempfile.TemporaryDirectory(dir=sdk.CACHE) as tmp:
             work = Path(tmp)
@@ -127,10 +127,10 @@ def run(action, project, output):
                 order = initramfs(project, ko, work, version, env)
                 status.update(stage="boot", modules=order)
                 save()
-                print("QEMU 加载顺序 " + " → ".join(order), flush=True)
+                print("Guest module load order: " + " -> ".join(order), flush=True)
                 boot(project, work, out, version, env, order)
     except (Exception, KeyboardInterrupt) as exc:
-        status.update(status="failed", error=str(exc) or "操作被中断")
+        status.update(status="failed", error=str(exc) or "Run interrupted.")
         save()
         raise
     status.update(status="passed", stage="done")

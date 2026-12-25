@@ -1,15 +1,36 @@
-# 贡献指南
+# Contributing to KmodLab
 
-框架代码在 `kmodlab/`，独立示例在 `examples/`。请将特定硬件的断言保留在配置和示例中，保持通用运行器与具体设备解耦。新增功能应说明测试边界与失败行为。
+Use English for documentation, code comments, command output, error messages, tests, editor tasks, and CI labels. Write pull request descriptions and commit messages in English so contributors can follow the discussion and project history.
 
-在仓库根目录的 Linux 环境执行以下检查。单元测试使用 Python 3.11 以上版本的标准库，不需要启动虚拟机。
+The framework lives in [kmodlab/](kmodlab/) and sample drivers live in [examples/](examples/). Keep device-specific checks in project configurations or examples. Describe what each new check verifies and how it reports a failure.
+
+## Run the checks
+
+Run the following commands from the repository root on Linux or in WSL2. The unit tests use the Python 3.11+ standard library and run without QEMU.
 
 ```bash
 python3 -m unittest discover -s tests -v
 sh -n kmodlab/init.sh
+```
+
+To exercise the full build and guest lifecycle, use the [supported Ubuntu environment](README.md#run-the-example).
+
+```bash
 python3 -m kmodlab test
 ```
 
-提交变更时，请附目标内核版本、可复现命令和实际结果。运行器或客体变更还应验证失败路径，例如在配置副本的 test.sysfs 中添加不存在的路径，确认退出码非零且 status.json 记录正确的失败阶段。
+For runner or guest changes, verify a failure case as well. Copy `examples/vnet/kmodlab.toml` to `examples/vnet/failure.local.toml`. Replace the `sysfs` value with `["/sys/class/net/missing0"]` and run the copy.
 
-GitHub Actions 在推送和拉取请求时执行单元测试，手动触发时另跑 QEMU 集成测试。请勿提交编译产物、软件包缓存、厂商固件、私有配置或原始现场日志。提交代码前确认可按 GPL-2.0-only 授权。
+```bash
+python3 -m kmodlab test examples/vnet/failure.local.toml
+```
+
+Expect a nonzero exit code. In the new run directory, check that `status.json` records `failed` at the `boot` stage and names the missing path. Git ignores files ending in `.local.toml`.
+
+## Submit a change
+
+- Explain what changed and why. Include the target kernel release, commands to reproduce the result, and observed output.
+- Keep generated modules, caches, vendor firmware, private configurations, and raw logs out of the repository. Remove local paths and personal information from excerpts you share.
+- Confirm that you can contribute the code under [GPL-2.0-only](LICENSE).
+
+[GitHub Actions](.github/workflows/ci.yml) runs the unit tests and shell syntax check on pushes and pull requests. A manual workflow run also executes the QEMU integration test.

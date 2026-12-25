@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: 安装基础依赖
+      - name: Install build prerequisites
         run: |
           apt-get update
           apt-get install -y --no-install-recommends python3 curl ca-certificates binutils kmod bc perl libelf1t64 libgnutls30t64 libglib2.0-0t64 libseccomp2 libudev1

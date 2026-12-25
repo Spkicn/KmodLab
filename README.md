@@ -1,23 +1,36 @@
 # KmodLab
 
-在 Windows 上编写 Linux 树外驱动，用 WSL2 编译，再在一次性 QEMU 虚拟机里加载和测试。内置示例会创建一张虚拟以太网卡 `lab0`，检查接口注册、启用和停用。运行示例无需实体网卡、远程服务器或厂商固件。
+Build an out-of-tree Linux kernel module on Windows with WSL2, then load it in a disposable QEMU guest. Each test boots a fresh kernel and saves the build output and serial log.
 
-**当前版本 0.1.0** · Ubuntu 26.04 x86_64 · Linux 7.0 generic · GPL-2.0-only
+The [sample Ethernet driver](examples/vnet/) creates a virtual interface called `lab0`. KmodLab checks that the interface exists, brings it up, and brings it back down. You can run the example on one computer without a physical adapter, vendor firmware, or a remote server.
 
-## 快速开始
+**Version 0.1.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
 
-在 Windows 上安装 WSL2 和 Ubuntu 26.04。打开项目根目录的 PowerShell，运行以下命令。
+## Run the example
+
+You need Ubuntu 26.04 on x86_64, either under WSL2 or on a Linux host. Allow at least 1.5 GiB of free space during setup. The cached tools take about 600 MiB. QEMU uses software emulation with two virtual CPUs and 768 MiB of guest memory, so nested virtualization is optional.
+
+### Windows with WSL2
+
+Open PowerShell in the repository root. The launcher uses the WSL distribution named `Ubuntu` by default.
 
 ```powershell
 .\kmodlab.cmd doctor
 .\kmodlab.cmd test
 ```
 
-默认 WSL 发行版名称为 `Ubuntu`。若 `wsl -l -v` 显示为 `Ubuntu-26.04`，先设置 `$env:KMODLAB_DISTRO = "Ubuntu-26.04"`。在 Ubuntu 环境内可直接从仓库根目录运行 `python3 -m kmodlab test`。用 VS Code 打开项目文件夹，按 **Ctrl+Shift+B** 可运行示例。
+If `wsl -l -v` lists your distribution as `Ubuntu-26.04`, run `$env:KMODLAB_DISTRO = "Ubuntu-26.04"` before those commands. You can also open the repository in VS Code and press **Ctrl+Shift+B** to test the sample driver.
 
-首次测试从 Ubuntu 包索引选取配套内核、头文件和模块，校验软件包的 SHA-512，再将工具解包到独立缓存。预留至少 1.5 GiB 临时空间，完成后缓存约 600 MiB。后续测试可以离线运行。QEMU 使用 TCG 软件模拟、2 个虚拟 CPU 和 768 MiB 内存，不需要嵌套虚拟化。
+### Ubuntu
 
-如果 Ubuntu 基础环境缺少命令、软件包索引或共享库，请在 Ubuntu 内补齐依赖。框架本身不调用 sudo 或安装系统软件包。
+From the repository root, run the same commands through Python.
+
+```bash
+python3 -m kmodlab doctor
+python3 -m kmodlab test
+```
+
+If Ubuntu is missing tools, package indexes, or shared libraries, run these commands inside Ubuntu.
 
 ```bash
 sudo apt-get update
@@ -25,16 +38,11 @@ sudo apt-get install -y python3 curl ca-certificates binutils kmod bc perl \
   libelf1t64 libgnutls30t64 libglib2.0-0t64 libseccomp2 libudev1
 ```
 
-## 四个命令
+KmodLab itself runs without `sudo`. On the first build or test, it selects a matching kernel, headers, and modules from Ubuntu's package indexes. It verifies package downloads against their SHA-512 digests and extracts them into a private SDK cache. Once setup finishes, you can repeat the test offline.
 
-| 命令 | 作用 |
-| --- | --- |
-| `doctor` | 检查发行版、工具和已有 SDK |
-| `setup` | 提前准备或验证缓存，首次 build 和 test 也会调用 |
-| `build [配置文件]` | 复制源码到临时目录，使用 Kbuild 编译，核对名称、内核版本和可选设备别名 |
-| `test [配置文件]` | 编译后解析模块依赖，打包 initramfs，启动虚拟机并检查串口日志 |
+### Check the result
 
-示例输出如下。内核补丁版本随首次准备工具链时的 APT 索引而定。
+A successful run ends with output like this. The kernel release depends on the Ubuntu package indexes available during setup.
 
 ```text
 KML_KERNEL 7.0.0-48-generic
@@ -45,11 +53,11 @@ KML_CHECKS_DONE
 PASS test labnet 7.0.0-48-generic
 ```
 
-宿主会等到 QEMU 退出后再判断结果。若检查完成后发生内核崩溃、超时或串口日志缺少预期标记，命令仍会返回非零退出码。
+Use the final `PASS` line and exit code to determine the result. KmodLab waits for QEMU to exit and checks the entire serial log. A kernel panic after `KML_CHECKS_DONE`, a timeout, or a missing marker still fails the test.
 
-## 接入自己的驱动
+## Test your own driver
 
-直接参考 [虚拟网卡示例](examples/vnet/)。在包含 Kbuild 或 Makefile 的驱动目录放入 `kmodlab.toml`，将 `name` 改为 Kbuild 生成的模块文件名，去掉 `.ko`。
+Place a file named `kmodlab.toml` beside your driver's `Kbuild` or `Makefile`. For a build that produces `my_driver.ko`, use the following configuration.
 
 ```toml
 [module]
@@ -59,20 +67,33 @@ name = "my_driver"
 timeout = 90
 ```
 
+Pass the configuration file to the launcher.
+
 ```powershell
 .\kmodlab.cmd test "D:\src\my-driver\kmodlab.toml"
 ```
 
-没有硬件时，可以先只验证模块能否加载，再根据驱动行为添加 sysfs 和接口检查。详见[配置、测试边界和排错](docs/usage.md)。
+This checks that the module builds and loads. Add sysfs or interface checks if the driver exposes those resources without physical hardware. See the [configuration and troubleshooting guide](docs/usage.md) for details.
 
-## 结果与安全边界
+## Commands
 
-每轮结果写入独立的 `runs/<模块名>-<随机标识>/`。查看 `status.json` 获取阶段、结果、模块摘要及失败原因。产物按实际进度包含 `build.log`、`modinfo.txt`、`.ko` 和 `serial.log`。这些文件默认不进入 Git，可按需清理。
+| Command | What it does |
+| --- | --- |
+| `doctor` | Checks the host, required tools, and any existing SDK. |
+| `setup` | Prepares or verifies the cached compiler, target kernel, and QEMU. |
+| `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
+| `test [config]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 
-模块仅在虚拟机中加载。客体不连接宿主磁盘、网络或 USB 设备。编译会在 WSL 或 Linux 主机执行 Kbuild、Makefile 和配套构建程序，请只使用可信项目，并尽量使用非 root 用户。编译出的模块与目标内核绑定，无需在 WSL 内核中安装或加载。
+Both `build` and `test` default to [the sample configuration](examples/vnet/kmodlab.toml). Run any command with `--help` for its usage.
 
-当前范围包括编译、加载和简单功能检查。示例会丢弃出站帧，不验证网络连通性。真实芯片的探测、固件、射频和性能需要独立硬件测试。USB 直通、硬件仿真、内核版本矩阵尚未实现。
+Each build or test writes to a separate `runs/<module>-<id>/` directory. Start with `status.json` to see the result, last stage, module digest, and any error. Depending on how far the run progressed, the directory also contains `build.log`, `modinfo.txt`, the compiled `.ko`, and `serial.log`. Git ignores these files.
 
-## 参与开发
+## What the test covers
 
-请阅读 [贡献指南](CONTRIBUTING.md)。本项目采用 [GNU GPL v2 only](LICENSE)，不随仓库分发 Ubuntu 软件包或厂商固件。
+The guest loads the module into its own kernel. It has no access to host disks, network interfaces, or USB devices through the QEMU configuration. **Build only trusted source code.** Kbuild, Makefiles, and build helpers run on the host before the guest starts. Use an unprivileged account when possible.
+
+The sample drops outgoing frames. It tests the interface lifecycle only. Physical device probing, firmware behavior, radio performance, and throughput require separate hardware tests. This version does not provide USB passthrough, device-specific emulation, or a kernel version matrix.
+
+## Contributing
+
+Read the [contribution guide](CONTRIBUTING.md) for local tests and pull request guidance. KmodLab is licensed under [GNU GPL version 2 only](LICENSE). The repository contains no Ubuntu package archives or vendor firmware.
