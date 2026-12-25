@@ -47,16 +47,19 @@ class Monitor:
             self.receive()
 
 
-def supervise(cmd, env, work, log, timeout, options, device):
+def supervise(cmd, env, work, log, timeout, options, device, debug=None):
     endpoint = work / "monitor.sock"
     if options.identity:
         cmd += ["-device", "qemu-xhci,id=xhci",
                 "-qmp", f"unix:{endpoint},server=on,wait=off"]
+    if debug:
+        cmd += ["-gdb", f"unix:{debug.endpoint},server=on,wait=off"]
     deadline = time.monotonic() + timeout
     monitor = None
     state = "initial"
     with log.open("wb") as writer, selectors.DefaultSelector() as selector, socket.socket(socket.AF_UNIX) as sock:
-        proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE if debug else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         pending = b""
         try:
             selector.register(proc.stdout, selectors.EVENT_READ)
@@ -74,8 +77,10 @@ def supervise(cmd, env, work, log, timeout, options, device):
                 pending = parts.pop()
                 for raw in parts:
                     line = raw.rstrip(b"\r").decode(errors="replace")
-                    if options.live or line.startswith("KML_"):
+                    if options.live or (line.startswith("KML_") and not line.startswith("KML_URB ")):
                         print(line, flush=True)
+                    if debug:
+                        debug.marker(line, proc.stdin, deadline)
                     if not options.identity:
                         continue
                     sock.settimeout(min(5, remaining))
@@ -106,3 +111,5 @@ def supervise(cmd, env, work, log, timeout, options, device):
                 proc.kill()
             proc.wait()
             proc.stdout.close()
+            if proc.stdin:
+                proc.stdin.close()

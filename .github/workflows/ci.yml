@@ -24,11 +24,11 @@ jobs:
       - name: Install build prerequisites
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3 curl ca-certificates binutils kmod bc perl libelf1t64 libgnutls30t64 libglib2.0-0t64 libseccomp2 libudev1
+          apt-get install -y --no-install-recommends python3 curl ca-certificates binutils kmod bc perl libelf1t64 libgnutls30t64 libglib2.0-0t64 libseccomp2 libudev1 libcurl3t64-gnutls libpython3.14
       - name: Run the virtual Ethernet example
-        run: python3 -m kmodlab test
+        run: python3 -m kmodlab test --break-at lab_open
       - name: Verify the virtual USB driver before and after hotplug
-        run: python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --offline
+        run: python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --offline
       - name: Test generated projects offline
         run: |
           for template in minimal usb vnet; do
@@ -43,3 +43,6 @@ jobs:
             runs/**/*.log
             runs/**/status.json
             runs/**/matrix.json
+            runs/**/report.html
+            runs/**/diagnostics.json
+            runs/**/usb-trace.csv

@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "KmodLab: Attach to waiting guest (Linux / WSL)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "/usr/bin/true",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceFolder}/.vscode/kmodlab-gdb",
+      "customLaunchSetupCommands": [],
+      "launchCompleteCommand": "None",
+      "externalConsole": false
+    }
+  ]
+}

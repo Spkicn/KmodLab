@@ -1,5 +1,9 @@
 # Configuration and troubleshooting
 
+## Debug and inspect results
+
+Use the [debugging guide](debugging.md) to stop inside a driver callback, collect USB transfer metadata, or regenerate an offline report from a completed run. Breakpoint sessions require one target kernel.
+
 ## Select kernels
 
 Run `python3 -m kmodlab kernels --available` on Ubuntu or `.\kmodlab.cmd kernels --available` in PowerShell. The asterisk marks the default kernel. A `cached` entry has a local release record. An `indexed` entry has matching image, header, and module package names in the local APT indexes. A mirror may stop serving an older build before you refresh those indexes.

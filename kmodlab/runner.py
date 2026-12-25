@@ -7,7 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import guest, sdk, usb
+from . import debugger, diagnostics, guest, sdk, usb
+from .report import matrix as report_html
 from .project import load_order, validate_log
 
 
@@ -19,7 +20,8 @@ def build(project, work, out, version, env):
                                     ".*.cmd", "Module.symvers", "modules.order", ".tmp_versions")
     shutil.copytree(project.source, src, ignore=ignore, symlinks=True)
     headers = sdk.target_root(version) / "usr/src" / f"linux-headers-{version}"
-    cmd = ["make", "-j4", "-C", headers, f"M={src}", "CC=x86_64-linux-gnu-gcc", "modules"]
+    cmd = ["make", "-j4", "-C", headers, f"M={src}", "CC=x86_64-linux-gnu-gcc",
+           f"KCFLAGS=-g -fdebug-prefix-map={src}=/kmodlab/src", "modules"]
     with (out / "build.log").open("wb") as f:
         result = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT)
     if result.returncode:
@@ -71,6 +73,13 @@ def initramfs(project, ko, work, version, env):
         return [d for d in deps.strip().split(",") if d]
 
     order = load_order(project.module, unpack)
+    if project.usb_trace:
+        if "usbmon" not in order:
+            extra = load_order("usbmon", unpack)
+            order = [m for m in extra if m not in order] + order
+        (root / "trace-usb").touch()
+    if project.break_at or project.wait_gdb:
+        write_lines(root / "debug-module", [project.module])
     write_lines(root / "load-order", order)
     write_lines(root / "checks", project.sysfs)
     write_lines(root / "interface", [project.interface] if project.interface else [])
@@ -85,7 +94,7 @@ def initramfs(project, ko, work, version, env):
     return order
 
 
-def boot(project, work, out, version, env, order, device):
+def boot(project, work, out, version, env, order, device, debug=None):
     cmd = ["qemu-system-x86_64", "-accel", "tcg", "-cpu", "max", "-m", "768", "-smp", "2",
            "-nodefaults", "-no-reboot", "-display", "none", "-nic", "none", "-monitor", "none",
            "-serial", "stdio", "-L", sdk.SDK / "usr/share/qemu",
@@ -93,9 +102,17 @@ def boot(project, work, out, version, env, order, device):
            "-kernel", sdk.target_root(version) / "boot" / f"vmlinuz-{version}", "-initrd", work / "initrd",
            "-append", "console=ttyS0 panic=1 oops=panic"]
     log = out / "serial.log"
-    guest.supervise(cmd, env, work, log, project.timeout, project.usb, device)
+    try:
+        guest.supervise(cmd, env, work, log, project.timeout, project.usb, device, debug)
+        if debug:
+            debug.finish()
+    finally:
+        if debug:
+            debug.close()
     text = log.read_text(errors="replace")
     validate_log(text, version, project, order)
+    if project.usb_trace and ("KML_TRACE_DONE" not in text.splitlines() or not diagnostics.trace(text)):
+        raise RuntimeError("Missing or incomplete USB transfer trace.")
     return [line for line in text.splitlines() if line.startswith("KML_USB_")]
 
 
@@ -114,6 +131,12 @@ def run_one(action, project, out, release, offline):
 
     def save():
         save_json(out / "status.json", status)
+        if status["status"] in ("passed", "failed"):
+            try:
+                diagnostics.analyze(out, status)
+                print(f"Report: {out / 'report.html'}", flush=True)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"Could not generate report: {error}", flush=True)
 
     save()
     try:
@@ -139,10 +162,17 @@ def run_one(action, project, out, release, offline):
                 print("Guest module load order: " + " -> ".join(order), flush=True)
                 if opts.identity and not opts.tablet:
                     sdk.enable_usb(env, offline)
+                debug = None
+                if project.break_at or project.wait_gdb:
+                    status["stage"] = "debugger"
+                    save()
+                    debug = debugger.Session(project, work, out, offline)
                 with usb.attachment(opts) as device:
                     status["stage"] = "boot"
                     save()
-                    events = boot(project, work, out, version, env, order, device)
+                    events = boot(project, work, out, version, env, order, device, debug)
+                    if project.break_at:
+                        status["breakpoint"] = project.break_at
                     if opts.identity:
                         status["usb"]["events"] = events
     except (Exception, KeyboardInterrupt) as exc:
@@ -189,6 +219,8 @@ def run(action, project, output, releases, offline=False):
     print(f"Matrix: {len(results) - len(failed)}/{len(results)} passed")
     for row in results:
         print(f"  {row['kernel']:26} {row['status']:8} {row['stage']}")
+    report_html(out, report)
+    print(f"Matrix report: {out / 'report.html'}", flush=True)
     if failed:
         raise RuntimeError("Matrix failed for " + ", ".join(row["kernel"] for row in failed))
     return out

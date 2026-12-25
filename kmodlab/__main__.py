@@ -6,7 +6,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from . import __version__, scaffold, sdk, usb
+from . import __version__, debugger, diagnostics, scaffold, sdk, usb
 from .project import config_path, parse
 from .releases import targets
 from .runner import run
@@ -25,6 +25,10 @@ def arguments():
         return sub.add_parser(name, help=desc, description=desc)
 
     command("doctor", "Check the host environment and cached SDK.")
+    analyze = command("analyze", "Rebuild the diagnostics and HTML report for a local run.")
+    analyze.add_argument("directory", help="Run directory containing status.json or matrix.json.")
+    gdb = command("gdb", "Attach to the current --wait-gdb guest.")
+    gdb.add_argument("--mi", action="store_true", help="Start the GDB machine interface.")
     inventory = command("usb", "List USB devices visible in Windows and Linux without attaching them.")
     inventory.add_argument("--json", action="store_true", help="Print machine-readable inventory.")
     listing = command("kernels", "List cached kernel releases and the default selection.")
@@ -46,8 +50,13 @@ def arguments():
                                help="Select an exact release. Repeat to run multiple kernels.")
         child.add_argument("--offline", action="store_true", help="Use only cached tools and kernels.")
         if cmd == "setup":
+            child.add_argument("--gdb", action="store_true", help="Prepare the private GDB tools.")
             child.add_argument("--usb", action="store_true", help="Prepare the QEMU libusb backend.")
         if cmd == "test":
+            debug = child.add_mutually_exclusive_group()
+            debug.add_argument("--break-at", metavar="FUNCTION", help="Stop once at a module function and record a backtrace.")
+            debug.add_argument("--wait-gdb", action="store_true", help="Pause after loading the module for a debugger.")
+            child.add_argument("--usb-trace", action="store_true", help="Record USB transfer metadata in the guest.")
             group = child.add_mutually_exclusive_group()
             group.add_argument("--usb", metavar="VID:PID", help="Pass one matching Linux USB device to QEMU.")
             group.add_argument("--usb-tablet", action="store_true", help="Use QEMU's virtual USB tablet.")
@@ -79,6 +88,10 @@ def main():
             print("Cached kernels:", len(sdk.cached_releases()))
         else:
             print("The first build or test will prepare the SDK.")
+    elif args.action == "analyze":
+        diagnostics.regenerate(config_path(args.directory, base))
+    elif args.action == "gdb":
+        debugger.client(args.mi)
     elif args.action == "usb":
         usb.inventory(args.json)
     elif args.action == "kernels":
@@ -97,6 +110,9 @@ def main():
     elif args.action == "setup":
         for release in targets(args.kernel, ()):
             print("SDK ready for Linux", sdk.setup(release, args.offline))
+        if args.gdb:
+            tools, env = sdk.debugger(args.offline)
+            subprocess.run(tools + ["-batch", "-ex", "show version"], env=env, check=True)
         if args.usb:
             sdk.enable_usb(sdk.environment(), args.offline)
             print("QEMU USB host backend ready.")
@@ -114,7 +130,11 @@ def main():
                                args.replug, args.require_bound, args.live)
             if opts.identity and not opts.tablet and (len(releases) != 1 or args.all_cached):
                 raise ValueError("Select one kernel for physical USB tests. Use -k to override a matrix.")
-            project = replace(project, usb=opts)
+            debugger.validate(args.break_at, args.wait_gdb, len(releases))
+            if args.usb_trace and not opts.identity:
+                raise ValueError("--usb-trace requires --usb-tablet or --usb VID:PID.")
+            project = replace(project, usb=opts, break_at=args.break_at or "", wait_gdb=args.wait_gdb,
+                              usb_trace=args.usb_trace)
         run(args.action, project, ROOT / "runs", releases, args.offline or args.all_cached)
 
 

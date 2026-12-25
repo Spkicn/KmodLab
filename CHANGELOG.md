@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Stop once at a driver callback with `test --break-at FUNCTION`, or attach interactively through `test --wait-gdb` and `gdb`.
+- Prepare a private GDB installation with `setup --gdb`. Added a Linux and WSL VS Code launch profile and debug tasks.
+- Generate offline HTML and JSON diagnostics for completed and failed runs. Map module stack frames to source lines using the matching module digest, ELF symbols, and DWARF.
+- Export up to 256 guest usbmon events as metadata-only CSV and an expandable report table with `test --usb-trace`.
+- Regenerate reports with `analyze DIR` without rebuilding or booting a guest.
+- Detect Linux warnings that include the source location before the CPU identifier. These could previously pass unnoticed.
+
 ## 0.3.0
 
 - Inspect Windows and Linux USB devices with `usb` or `usb --json`.

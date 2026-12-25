@@ -4,7 +4,7 @@ Build an out-of-tree Linux kernel module on Windows with WSL2, then load it in a
 
 The [sample Ethernet driver](examples/vnet/) creates a virtual interface called `lab0`. KmodLab checks that the interface exists, brings it up, and brings it back down. You can run the example on one computer without a physical adapter, vendor firmware, or a remote server.
 
-**Version 0.3.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
+**Version 0.4.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
 
 ## Run the example
 
@@ -55,15 +55,26 @@ PASS test labnet 7.0.0-48-generic
 
 Use the final `PASS` line and exit code to determine the result. KmodLab waits for QEMU to exit and checks the entire serial log. A kernel panic after `KML_CHECKS_DONE`, a timeout, or a missing marker still fails the test.
 
+## Debug a driver callback
+
+```powershell
+.\kmodlab.cmd setup --gdb
+.\kmodlab.cmd test --break-at lab_open --offline
+```
+
+KmodLab loads the module in QEMU, maps its live sections, and stops once when the guest activates the Ethernet interface. GDB records the source location and a short backtrace, then detaches. A missed breakpoint fails the test.
+
+Open `report.html` in the run directory for the result, source locations, and guest checkpoints. Reports work offline. See the [debugging guide](docs/debugging.md) for interactive GDB, the VS Code launch configuration, USB transfer traces, and analysis of saved runs.
+
 ## Test USB hotplug without hardware
 
 Run the [USB example](examples/usb/) with a simulated tablet. KmodLab loads the test module, attaches the tablet, checks that the module owns an interface, then removes the tablet and repeats the binding check after reconnecting it.
 
 ```powershell
-.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --live
+.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --live
 ```
 
-The final report includes the ordered USB events. Use `--live` on any test to follow the kernel serial log. VS Code also includes a **KmodLab: Test virtual USB hotplug** task.
+The final report includes the ordered USB events. The optional `--usb-trace` flag captures up to 256 transfer records in `usb-trace.csv` and an expandable HTML table, excluding packet payloads. Use `--live` on any test to follow the kernel serial log. VS Code also includes a **KmodLab: Test virtual USB hotplug** task.
 
 For a physical device, first run `.\kmodlab.cmd usb` to inspect Windows and Linux visibility. Follow the [USB passthrough guide](docs/usb.md) before attaching hardware. Only explicit command-line options can select a physical device.
 
@@ -121,11 +132,13 @@ This checks that the module builds and loads. Add sysfs or interface checks if t
 | Command | What it does |
 | --- | --- |
 | `usb [--json]` | Lists Windows devices through usbipd-win and Linux devices through sysfs. |
+| `gdb` | Attaches to a test started with `--wait-gdb`. |
+| `analyze DIR` | Rebuilds diagnostic files and reports for a completed run or matrix. |
 | `doctor` | Checks the host, required tools, and default kernel. |
 | `init DIR [--template TYPE]` | Creates a project without modifying existing directories. |
 | `kernels [--available]` | Lists cached releases, the default, and optionally the releases in local APT indexes. |
 | `use RELEASE` | Sets the default guest kernel for the current Linux user. |
-| `setup [--usb]` | Prepares the compiler, target kernel, and QEMU. Add `--usb` to prepare physical passthrough. |
+| `setup [--usb] [--gdb]` | Prepares the SDK, optionally including physical USB passthrough and GDB. |
 | `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
 | `test [config]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 

@@ -1,0 +1,42 @@
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f4;color:#162a38;font:15px/1.5 system-ui,sans-serif}
+main{max-width:920px;margin:auto;padding:20px 24px}
+header,.hero,.frame,.bar{display:flex;gap:16px;align-items:center;justify-content:space-between}
+header{padding:12px 2px 22px}
+header b{font-size:21px;letter-spacing:-.8px}
+header i{display:inline-block;width:15px;height:15px;background:#0c8474;margin-right:9px;border-radius:4px;transform:rotate(45deg)}
+header span,small,footer{font-size:11px;color:#526778;letter-spacing:1.2px;font-weight:650;text-transform:uppercase}
+section,.metrics{background:#fff;border:1px solid #dae3e8;border-radius:14px;margin:14px 0;padding:22px 26px}
+.hero{background:#132f42;color:white;margin-top:0;padding:27px;border:0}
+.hero p{color:#b9d6e1;margin:4px 0 0}
+h1,h2{margin:0;font-size:32px;letter-spacing:-1px;overflow-wrap:anywhere}
+h2{font-size:19px;letter-spacing:-.4px;margin-bottom:12px}
+p{margin:0 0 16px;color:#526778}
+strong{padding:5px 13px;font-size:12px;letter-spacing:1px;border-radius:6px;text-transform:uppercase}
+.ok{background:#b9f1d9;color:#125e46}
+.bad,.failure{background:#ffede6;color:#9a331c}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.metrics b{display:block;font-size:23px}
+small{display:block;margin-bottom:4px}
+.frame{padding:12px 0;border-top:1px solid #e2e9ed;flex-wrap:wrap}
+.frame b,a,summary{color:#086b62}
+ol,ul,code,table,.bar{font:14px/1.65 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+ol{padding-left:32px;margin:0}
+ol li{padding:4px 0 4px 10px;border-left:2px solid #b7ded9}
+li::marker{color:#08786a}
+.bar{margin:8px 0}
+.bar span{width:160px}
+.bar code{width:38px;text-align:right}
+.bar>div{flex:1;background:#eef2f4;overflow:hidden;border-radius:6px}
+.fill{height:10px;background:#327eb2}
+.fill.C{background:#0a8874}
+.fill.E{background:#d34e28}
+details{margin-top:18px}
+summary{font-weight:600;cursor:pointer}
+details p{margin:10px 0}
+.scroll{overflow:auto;max-height:340px}
+table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}
+td,th{padding:5px 10px;border-bottom:1px solid #e2e9ed}
+th{background:#eaf1f4;position:sticky;top:0}
+footer{padding:12px 0;text-align:center}
+@media(max-width:600px){main{padding:12px}.metrics{grid-template-columns:repeat(2,1fr)}.hero{flex-wrap:wrap}section,.metrics{padding:17px}header span{letter-spacing:0}.bar span{width:108px}h1{font-size:26px}}

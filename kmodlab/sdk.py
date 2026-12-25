@@ -213,3 +213,34 @@ def enable_usb(env, offline):
     env["QEMU_MODULE_DIR"] = str(SDK / "usr/lib/x86_64-linux-gnu/qemu")
     subprocess.run(["qemu-system-x86_64", "-device", "usb-host,help"], env=env, check=True,
                    stdout=subprocess.DEVNULL)
+
+
+
+def debugger(offline=False):
+    """Use a verified private GDB installation without changing the system debugger."""
+    preflight()
+    target = CACHE / "gdb-v1"
+    packages = ["gdb", "libbabeltrace1", "libdebuginfod1t64", "libipt2", "libsource-highlight4t64",
+                "libsource-highlight-common", "libdw1t64", "libpython3.14", "libcurl3t64-gnutls",
+                "libreadline8t64", "libncursesw6", "libjson-c5"]
+    with (CACHE / "setup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not target.exists():
+            if offline:
+                raise RuntimeError("GDB is not cached. Run 'setup --gdb' first.")
+            with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+                root = Path(tmp) / "tools"
+                rows = subprocess.check_output(["apt-get", "--print-uris", "download", *packages],
+                                               cwd=tmp, env=dict(os.environ, LC_ALL="C"), text=True).splitlines()
+                if len(rows) != len(packages):
+                    raise RuntimeError("APT returned an incomplete debugger package list.")
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    for package in pool.map(lambda row: fetch(row, Path(tmp)), rows):
+                        subprocess.run(["dpkg-deb", "-x", package, root], check=True)
+                subprocess.run([root / "usr/bin/gdb", "--version"], env=environment(root),
+                               stdout=subprocess.DEVNULL, check=True)
+                root.rename(target)
+    env = environment(target)
+    env["DEBUGINFOD_URLS"] = ""
+    return [str(target / "usr/bin/gdb"), "-nx", "-q", "-iex", "set auto-load off",
+            "-iex", "set debuginfod enabled off", "-data-directory", str(target / "usr/share/gdb")], env

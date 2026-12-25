@@ -5,6 +5,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from .diagnostics import FAULT
 from .releases import check_release
 from .usb import Options
 
@@ -19,6 +20,9 @@ class Project:
     timeout: int = 90
     releases: tuple[str, ...] = ()
     usb: Options = Options()
+    break_at: str = ""
+    wait_gdb: bool = False
+    usb_trace: bool = False
 
     @property
     def module(self):
@@ -102,7 +106,7 @@ def validate_log(log, version, project, modules):
     if project.interface:
         markers.append("KML_LINK_CYCLE " + project.interface)
     markers.append("KML_CHECKS_DONE")
-    fault = re.search(r"KML_FAIL[^\n]*|Kernel panic|BUG:|Oops:|WARNING: CPU:", log)
+    fault = FAULT.search(log)
     if fault:
         raise RuntimeError(f"Guest failure: {fault[0]}")
     lines = iter(log.splitlines())

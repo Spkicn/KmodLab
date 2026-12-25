@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Extract test evidence from a local run without executing its module."""
+import csv
+import hashlib
+import json
+import re
+import subprocess
+
+from . import report
+
+FAULT = re.compile(r"\b(?:Kernel panic|BUG:|Oops:|WARNING:|KML_FAIL\b)[^\r\n]*")
+FRAME = re.compile(r"([\w.]+)\+0x([a-fA-F0-9]+)/0x[a-fA-F0-9]+\s+\[([\w-]+)(?:\s[^]]*)?\]")
+URB = re.compile(r"KML_URB (\d+) ([SCE]) ([BCIZ][io]:\d+:\d+:\d+) (s|-?\d+(?::-?\d+)*) (\d+)")
+FIELDS = ("time_us", "event", "pipe", "status", "length")
+
+
+def read(path):
+    return path.read_text(errors="replace") if path.is_file() else ""
+
+
+def trace(text):
+    rows = []
+    for line in text.splitlines():
+        match = URB.fullmatch(line)
+        if match:
+            stamp, event, pipe, status, length = match.groups()
+            rows.append(dict(zip(FIELDS, (int(stamp), event, pipe, status, int(length)))))
+        if len(rows) == 256:
+            break
+    return rows
+
+
+def symbols(module):
+    text = subprocess.check_output(["objdump", "-t", module], text=True, errors="replace", timeout=10)
+    table = {}
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) == 6 and fields[2] == "F" and fields[3].startswith("."):
+            addr, _, _, section, size, name = fields
+            # An ambiguous local name cannot identify one source location.
+            table[name] = None if name in table else (section, int(addr, 16), int(size, 16))
+    return table
+
+
+def resolve(module, table, name, offset):
+    entry = table.get(name)
+    if not entry or not 0 <= offset < entry[2]:
+        return None
+    section, start, _ = entry
+    location = subprocess.check_output(
+        ["addr2line", "-e", module, "-j", section, hex(start + offset)],
+        text=True, errors="replace", timeout=5).strip()
+    if not location or location.startswith("??"):
+        return None
+    return location.removeprefix("/kmodlab/src/")
+
+
+def frames(text, name):
+    seen = set()
+    for function, delta, owner in FRAME.findall(text):
+        if owner.replace("-", "_") != name.replace("-", "_"):
+            continue
+        key = (function, int(delta, 16))
+        if key not in seen:
+            yield key
+            seen.add(key)
+        if len(seen) == 32:
+            return
+
+
+def analyze(folder, status):
+    serial = read(folder / "serial.log")
+    gdb = read(folder / "gdb.log")
+    module = status["module"]
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", module):
+        raise ValueError("Invalid module name in status.json.")
+    lines = serial.splitlines()
+    issues = [{"line": i, "message": line[:500]} for i, line in enumerate(lines, 1)
+              if FAULT.search(line)][:20]
+    if status.get("stage") == "build" and status["status"] == "failed":
+        issues += [{"line": i, "message": line[:500]} for i, line in
+                   enumerate(read(folder / "build.log").splitlines(), 1) if "error:" in line][:10]
+    events = [s for s in lines if s.startswith("KML_") and
+              not s.startswith(("KML_URB ", "KML_SECTION "))][:100]
+    hits = re.findall(r"^KML_BREAK (\w+)$", gdb, re.M)
+    rows = trace(serial)
+    if rows:
+        with (folder / "usb-trace.csv").open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+    evidence = {"events": events, "issues": issues, "frames": [], "breakpoints": hits,
+                "usb_records": len(rows), "usb_limit_reached": len(rows) == 256}
+    stack = list(frames(serial, module))
+    requests = stack + [(hit, 0) for hit in hits]
+    ko = folder / (module + ".ko")
+    table = {}
+    if requests:
+        if not ko.is_file() or hashlib.sha256(ko.read_bytes()).hexdigest() != status.get("sha256"):
+            evidence["symbol_warning"] = "Missing module or SHA-256 mismatch. Source mapping skipped."
+        else:
+            try:
+                table = symbols(ko)
+            except (OSError, subprocess.SubprocessError) as error:
+                evidence["symbol_warning"] = str(error)
+    for index, (name, offset) in enumerate(requests):
+        location = None
+        try:
+            location = resolve(ko, table, name, offset)
+        except (OSError, subprocess.SubprocessError) as error:
+            evidence["symbol_warning"] = str(error)
+        evidence["frames"].append({"function": name, "offset": offset, "source": location,
+                                   "kind": "breakpoint" if index >= len(stack) else "stack"})
+    (folder / "diagnostics.json").write_text(json.dumps(evidence, indent=2) + "\n")
+    report.render(folder, status, evidence, rows)
+    return evidence
+
+
+def regenerate(folder):
+    if (folder / "matrix.json").is_file():
+        matrix = json.loads((folder / "matrix.json").read_text())
+        if matrix["status"] == "running":
+            raise ValueError("Wait until the matrix has finished.")
+        from .releases import check_release
+        for row in matrix["results"]:
+            regenerate(folder / check_release(row["kernel"]))
+        report.matrix(folder, matrix)
+    else:
+        status = json.loads((folder / "status.json").read_text())
+        if status["status"] == "running":
+            raise ValueError("Wait until the run has finished before regenerating its report.")
+        evidence = analyze(folder, status)
+        for frame in evidence["frames"]:
+            print(f"{frame['function']}+0x{frame['offset']:x}  {frame['source'] or 'unresolved'}")
+    print(f"Report: {folder / 'report.html'}")

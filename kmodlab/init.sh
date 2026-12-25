@@ -3,19 +3,49 @@
 # Run only inside the QEMU guest's initramfs.
 export PATH=/bin
 /bin/busybox --install -s /bin
+stop_trace() {
+    [ -n "$tracer" ] || return 0
+    kill "$tracer" 2>/dev/null || true
+    wait "$tracer" 2>/dev/null || true
+    tracer=
+    cat /transfers
+}
 fail() {
+    stop_trace
     echo "KML_FAIL $1"
     poweroff -f
     exit 1
 }
 mount -t proc proc /proc || fail proc
 mount -t sysfs sysfs /sys || fail sys
+mount -t devtmpfs devtmpfs /dev || fail devtmpfs
 echo "KML_KERNEL $(uname -r)"
 while read -r mod; do
     insmod "/$mod.ko" || fail "$mod"
     grep "^$mod " /proc/modules || fail "$mod"
     echo "KML_LOADED $mod"
 done < /load-order
+if [ -f /debug-module ]; then
+    read -r target < /debug-module || fail debug-config
+    for section in .text .data .rodata .bss .text.unlikely .text.hot .data..read_mostly; do
+        location="/sys/module/$target/sections/$section"
+        [ -f "$location" ] || continue
+        echo "KML_SECTION $section $(cat "$location")"
+    done
+    echo KML_DEBUG_READY
+    read -r resume || fail debug-input
+    [ "$resume" = go ] || fail debug-resume
+fi
+if [ -f /trace-usb ]; then
+    mount -t debugfs nodev /sys/kernel/debug || fail debugfs
+    [ -r /sys/kernel/debug/usb/usbmon/0u ] || fail usbmon
+    # Keep only timing, event, pipe, status and length. Never emit URB data bytes.
+    awk 'NR <= 256 {print "KML_URB", $2, $3, $4, $5, ($5 == "s" ? $11 : $6); fflush()}
+         NR == 256 {exit}' /sys/kernel/debug/usb/usbmon/0u > /transfers &
+    tracer=$!
+    usleep 100000
+    kill -0 "$tracer" || fail usbmon-start
+fi
 find_usb() {
     for dev in /sys/bus/usb/devices/*-*; do
         [ -f "$dev/idVendor" ] || continue
@@ -79,6 +109,12 @@ if read -r iface < /interface; then
     flags=$(cat "/sys/class/net/$iface/flags") || fail flags
     [ "$((flags & 1))" = 0 ] || fail IFF_DOWN
     echo "KML_LINK_CYCLE $iface"
+fi
+if [ -f /trace-usb ]; then
+    usleep 150000
+    stop_trace
+    [ -s /transfers ] || fail usbmon-empty
+    echo KML_TRACE_DONE
 fi
 echo KML_CHECKS_DONE
 poweroff -f

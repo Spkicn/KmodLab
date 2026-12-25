@@ -90,6 +90,10 @@ python3 -m kmodlab test /path/to/kmodlab.toml --usb 1234:abcd
 
 KmodLab leaves an existing WSL attachment in place. To release a device you attached manually, use `usbipd detach --busid 1-3` with its actual Windows bus ID.
 
+## Transfer metadata
+
+Add `--usb-trace` to a USB test to collect up to 256 guest usbmon events without payloads. See the [trace fields and limitations](debugging.md#record-usb-transfer-metadata). The capture includes root hubs. Use `--require-bound` to test driver ownership independently of transfer activity.
+
 ## Reconnection, reports, and limits
 
 - `--replug` performs one guest-side unplug and reconnect. The runner waits for QEMU's deletion event and for sysfs to show that the device disappeared. It then looks for the same VID:PID on the same Linux port and adds the device again. This does not cut USB power, follow a change of product ID, or automatically recover a lost Windows connection.

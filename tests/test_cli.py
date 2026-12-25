@@ -17,6 +17,8 @@ class CliTests(unittest.TestCase):
     def test_help_explains_each_command(self):
         for command, phrase in [
             ("doctor", "host environment"),
+            ("analyze", "HTML report"),
+            ("gdb", "--wait-gdb"),
             ("usb", "USB devices"),
             ("kernels", "default selection"),
             ("use", "cached kernel"),
@@ -48,6 +50,17 @@ class CliTests(unittest.TestCase):
         result = self.invoke("test", "--replug")
         self.assertEqual(result.returncode, 1)
         self.assertIn("--usb VID:PID", result.stderr)
+        self.assertNotIn("Results:", result.stdout)
+
+    def test_debug_selector_conflict(self):
+        result = self.invoke("test", "--break-at", "probe", "--wait-gdb")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--wait-gdb", result.stderr)
+
+    def test_trace_requires_usb(self):
+        result = self.invoke("test", "--usb-trace")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--usb-trace requires", result.stderr)
         self.assertNotIn("Results:", result.stdout)
 
     def test_invalid_release_does_not_start_a_build(self):

@@ -35,6 +35,8 @@ python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --replug --requir
 
 Keep hardware tests opt-in. Do not add physical device identifiers or Windows bus IDs to CI. See [USB testing and recovery](docs/usb.md) for the distinction between enumeration and driver binding.
 
+For debugger changes, run `python3 -m kmodlab test --break-at lab_open` and check the source location in `diagnostics.json`. For trace changes, add `--usb-trace` to the virtual USB command above. Confirm the HTML report opens offline, the CSV contains only metadata, and the default test still runs without GDB.
+
 ## Submit a change
 
 - Explain what changed and why. Include the target kernel release, commands to reproduce the result, and observed output.

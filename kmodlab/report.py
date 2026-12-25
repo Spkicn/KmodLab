@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Self-contained HTML reports. Escape all data from the guest and run files."""
+from collections import Counter
+from html import escape
+from pathlib import Path
+
+from .releases import check_release
+
+
+def e(value):
+    return escape(str(value))
+
+
+def page(folder, title, state, subtitle, body):
+    style = Path(__file__).with_name("report.css").read_text()
+    tone = "ok" if state == "passed" else "bad"
+    html = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>{e(title)} | KmodLab</title><style>{style}</style></head>
+<body><main><header><b><i></i>KmodLab</b><span>DRIVER TEST REPORT</span></header>
+<section class="hero"><div><h1>{e(title)}</h1><p>{e(subtitle)}</p></div>
+<strong class="{tone}">{e(state.upper())}</strong></section>
+{body}<footer>KmodLab &nbsp; / &nbsp; Local diagnostics</footer></main></body></html>"""
+    (folder / "report.html").write_text(html, encoding="utf-8")
+
+
+def metrics(items):
+    return '<div class="metrics">' + "".join(
+        f'<div><small>{e(label)}</small><b>{e(value)}</b></div>' for label, value in items
+    ) + "</div>"
+
+
+def transfers(rows):
+    phases = {"S": "Submitted", "C": "Completed", "E": "Submission errors"}
+    groups = Counter(row["event"] for row in rows)
+    failures = sum(row["event"] == "C" and row["status"].split(":")[0].startswith("-") for row in rows)
+    bars = "".join(f'<div class="bar"><span>{label}</span><div><div class="fill {key}" '
+                   f'style="width:{100 * groups[key] / len(rows):.2f}%"></div></div>'
+                   f'<code>{groups[key]}</code></div>' for key, label in phases.items())
+    records = "".join("<tr>" + "".join(f"<td>{e(row[key])}</td>" for key in
+                      ("time_us", "event", "pipe", "status", "length")) + "</tr>" for row in rows)
+    limit = " Capture limit reached." if len(rows) == 256 else ""
+    noun = "completion" if failures == 1 else "completions"
+    return f"""<section><h2>USB transfers</h2><p>Guest buses including root hubs.
+    {failures} {noun} with negative status.{limit}</p>{bars}
+    <details><summary>Inspect {len(rows)} usbmon events</summary>
+    <p>S = submit, C = complete, E = submission error. A status of s denotes a setup request.</p>
+    <div class="scroll"><table><thead><tr><th>Time (us)</th><th>Event</th><th>Pipe</th><th>Status</th>
+    <th>Bytes</th></tr></thead><tbody>{records}</tbody></table></div></details></section>"""
+
+
+def render(folder, status, data, rows):
+    state = status["status"]
+    body = metrics([("Final stage", status["stage"]), ("Modules", len(status.get("modules", []))),
+                    ("Breakpoints hit", len(data["breakpoints"])), ("USB events", len(rows))])
+    if status.get("error") or data["issues"]:
+        source = "build.log" if status.get("stage") == "build" else "serial.log"
+        issues = "".join(f'<li>{source} line {i["line"]} &nbsp; {e(i["message"])}</li>' for i in data["issues"])
+        body += f'<section class="failure"><h2>Failure details</h2><code>{e(status.get("error",""))}</code>'
+        body += f"<ul>{issues}</ul></section>"
+    if data["frames"]:
+        body += '<section><h2>Source locations</h2>'
+        if data.get("symbol_warning"):
+            body += f'<p>{e(data["symbol_warning"])}</p>'
+        for f in data["frames"]:
+            body += (f'<div class="frame"><small>{e(f["kind"])}</small>'
+                     f'<code>{e(f["function"])}+0x{f["offset"]:x}</code>'
+                     f'<b>{e(f["source"] or "Unresolved")}</b></div>')
+        body += "</section>"
+    if rows:
+        body += transfers(rows)
+    if data["events"]:
+        items = "".join(f'<li>{e(event.removeprefix("KML_"))}</li>'
+                        for event in data["events"])
+        body += f'<section><h2>Guest checkpoints</h2><ol>{items}</ol></section>'
+    if status.get("sha256"):
+        body += f'<section><small>Module SHA-256</small><code>{e(status["sha256"])}</code></section>'
+    page(folder, status["module"] + ".ko", state,
+         f"{status['action'].capitalize()}  /  Linux {status.get('kernel', 'undetermined')}", body)
+
+
+def matrix(folder, data):
+    results = data["results"]
+    passed = sum(r["status"] == "passed" for r in results)
+    body = metrics([("Requested", len(data["requested"])), ("Finished", len(results)),
+                    ("Passed", passed), ("Failed", len(results) - passed)])
+    body += "<section><h2>Kernel results</h2>"
+    for row in results:
+        kernel = check_release(row["kernel"])
+        color = "ok" if row["status"] == "passed" else "bad"
+        body += (f'<div class="frame"><a href="{kernel}/report.html">{kernel}</a>'
+                 f'<code>{e(row["stage"])}</code><strong class="{color}">{e(row["status"])}</strong></div>')
+    page(folder, data["module"] + ".ko", data["status"], "Kernel matrix", body + "</section>")

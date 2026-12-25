@@ -23,10 +23,26 @@
     {
       "label": "KmodLab: Test virtual USB hotplug",
       "type": "shell",
-      "command": "python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --live",
-      "windows": { "command": ".\\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --live" },
+      "command": "python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --live",
+      "windows": { "command": ".\\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --live" },
       "options": { "cwd": "${workspaceFolder}" },
       "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "KmodLab: Break on lab_open",
+      "type": "shell",
+      "command": "python3 -m kmodlab test --break-at lab_open",
+      "windows": { "command": ".\\kmodlab.cmd test --break-at lab_open" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "KmodLab: Wait for GDB",
+      "type": "shell",
+      "command": "python3 -m kmodlab test --wait-gdb",
+      "windows": { "command": ".\\kmodlab.cmd test --wait-gdb" },
+      "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": []
     }
   ]
