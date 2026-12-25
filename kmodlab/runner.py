@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import sdk
+from . import guest, sdk, usb
 from .project import load_order, validate_log
 
 
@@ -74,6 +74,10 @@ def initramfs(project, ko, work, version, env):
     write_lines(root / "load-order", order)
     write_lines(root / "checks", project.sysfs)
     write_lines(root / "interface", [project.interface] if project.interface else [])
+    opts = project.usb
+    if opts.identity:
+        write_lines(root / "usb-check", [f"{opts.identity} {project.module} "
+                                         f"{int(opts.require_bound)} {int(opts.replug)}"])
     files = [".", *(str(f.relative_to(root)) for f in sorted(root.rglob("*")))]
     with (work / "initrd").open("wb") as archive:
         subprocess.run(["cpio", "--quiet", "-o", "-H", "newc"], cwd=root, env=env,
@@ -81,7 +85,7 @@ def initramfs(project, ko, work, version, env):
     return order
 
 
-def boot(project, work, out, version, env, order):
+def boot(project, work, out, version, env, order, device):
     cmd = ["qemu-system-x86_64", "-accel", "tcg", "-cpu", "max", "-m", "768", "-smp", "2",
            "-nodefaults", "-no-reboot", "-display", "none", "-nic", "none", "-monitor", "none",
            "-serial", "stdio", "-L", sdk.SDK / "usr/share/qemu",
@@ -89,14 +93,10 @@ def boot(project, work, out, version, env, order):
            "-kernel", sdk.target_root(version) / "boot" / f"vmlinuz-{version}", "-initrd", work / "initrd",
            "-append", "console=ttyS0 panic=1 oops=panic"]
     log = out / "serial.log"
-    with log.open("wb") as serial:
-        subprocess.run(cmd, env=env, stdout=serial, stderr=subprocess.STDOUT,
-                       timeout=project.timeout, check=True)
+    guest.supervise(cmd, env, work, log, project.timeout, project.usb, device)
     text = log.read_text(errors="replace")
-    for line in text.splitlines():
-        if line.startswith("KML_"):
-            print(line)
     validate_log(text, version, project, order)
+    return [line for line in text.splitlines() if line.startswith("KML_USB_")]
 
 
 def save_json(path, data):
@@ -130,10 +130,21 @@ def run_one(action, project, out, release, offline):
                 status["stage"] = "initramfs"
                 save()
                 order = initramfs(project, ko, work, version, env)
-                status.update(stage="boot", modules=order)
+                opts = project.usb
+                if opts.identity:
+                    status["usb"] = {"identity": opts.identity, "virtual": opts.tablet,
+                                     "replug": opts.replug, "require_bound": opts.require_bound}
+                status.update(stage="usb" if opts.identity else "boot", modules=order)
                 save()
                 print("Guest module load order: " + " -> ".join(order), flush=True)
-                boot(project, work, out, version, env, order)
+                if opts.identity and not opts.tablet:
+                    sdk.enable_usb(env, offline)
+                with usb.attachment(opts) as device:
+                    status["stage"] = "boot"
+                    save()
+                    events = boot(project, work, out, version, env, order, device)
+                    if opts.identity:
+                        status["usb"]["events"] = events
     except (Exception, KeyboardInterrupt) as exc:
         status.update(status="failed", error=str(exc) or "Run interrupted.")
         save()

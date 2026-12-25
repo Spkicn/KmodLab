@@ -1,0 +1,6 @@
+[module]
+name = "labusb"
+
+[test]
+alias_prefix = "usb:v0627p0001"
+sysfs = ["/sys/bus/usb/drivers/labusb"]

@@ -190,3 +190,26 @@ def setup(release=None, offline=False):
         else:
             install(k, root, with_tools=first)
         return k
+
+
+
+def enable_usb(env, offline):
+    """Provide libusb for QEMU's loadable usb-host backend on existing SDKs."""
+    addon = CACHE / "usb-v1"
+    with (CACHE / "setup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not addon.exists():
+            if offline:
+                raise RuntimeError("Missing libusb. Run 'setup --usb' before using offline passthrough.")
+            with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+                row = subprocess.check_output(
+                    ["apt-get", "--print-uris", "download", "libusb-1.0-0"], cwd=tmp,
+                    env=dict(os.environ, LC_ALL="C"), text=True)
+                package = fetch(row, Path(tmp))
+                root = Path(tmp) / "usb"
+                subprocess.run(["dpkg-deb", "-x", package, root], check=True)
+                root.rename(addon)
+    env["LD_LIBRARY_PATH"] += f":{addon}/usr/lib/x86_64-linux-gnu"
+    env["QEMU_MODULE_DIR"] = str(SDK / "usr/lib/x86_64-linux-gnu/qemu")
+    subprocess.run(["qemu-system-x86_64", "-device", "usb-host,help"], env=env, check=True,
+                   stdout=subprocess.DEVNULL)

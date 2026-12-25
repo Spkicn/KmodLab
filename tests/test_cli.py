@@ -17,6 +17,7 @@ class CliTests(unittest.TestCase):
     def test_help_explains_each_command(self):
         for command, phrase in [
             ("doctor", "host environment"),
+            ("usb", "USB devices"),
             ("kernels", "default selection"),
             ("use", "cached kernel"),
             ("init", "new directory"),
@@ -35,6 +36,19 @@ class CliTests(unittest.TestCase):
         result = self.invoke("test", "-k", "7.0.0-34-generic", "--all-cached")
         self.assertEqual(result.returncode, 2)
         self.assertIn("--all-cached", result.stderr)
+
+    def test_physical_device_cannot_run_in_a_matrix(self):
+        result = self.invoke("test", "--usb", "1234:abcd", "-k", "7.0.0-34-generic",
+                             "-k", "7.0.0-48-generic")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Select one kernel", result.stderr)
+        self.assertNotIn("Results:", result.stdout)
+
+    def test_replug_needs_a_target(self):
+        result = self.invoke("test", "--replug")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--usb VID:PID", result.stderr)
+        self.assertNotIn("Results:", result.stdout)
 
     def test_invalid_release_does_not_start_a_build(self):
         result = self.invoke("build", "-k", "../bad")

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .releases import check_release
+from .usb import Options
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,7 @@ class Project:
     alias_prefix: str = ""
     timeout: int = 90
     releases: tuple[str, ...] = ()
+    usb: Options = Options()
 
     @property
     def module(self):
@@ -96,7 +98,7 @@ def load_order(target, dependencies):
 
 def validate_log(log, version, project, modules):
     markers = [f"KML_KERNEL {version}", *(f"KML_LOADED {m}" for m in modules),
-               *(f"KML_EXISTS {p}" for p in project.sysfs)]
+               *project.usb.markers(), *(f"KML_EXISTS {p}" for p in project.sysfs)]
     if project.interface:
         markers.append("KML_LINK_CYCLE " + project.interface)
     markers.append("KML_CHECKS_DONE")

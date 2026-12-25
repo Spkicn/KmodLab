@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Inspect Windows and Linux USB devices with `usb` or `usb --json`.
+- Exercise guest USB enumeration, driver binding, disconnect, and reconnect with an emulated tablet and a new sample driver.
+- Pass one explicitly selected USB device to a single guest. On Windows, temporarily attach a shared device to WSL with usbipd-win and detach it after the run.
+- Stream guest output with `--live`, retain the raw serial log, and record successful USB events in the JSON report.
+- Add a VS Code hotplug task and a virtual USB check to the manual CI workflow. Existing projects and SDKs continue to work.
+
 ## 0.2.0
 
 ### Kernel management

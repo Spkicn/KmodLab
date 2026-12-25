@@ -27,6 +27,14 @@ python3 -m kmodlab test examples/vnet/failure.local.toml
 
 Expect a nonzero exit code. In the new run directory, check that `status.json` records `failed` at the `boot` stage and names the missing path. Git ignores files ending in `.local.toml`.
 
+For USB or guest-supervision changes, run the virtual fixture as well.
+
+```bash
+python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --replug --require-bound
+```
+
+Keep hardware tests opt-in. Do not add physical device identifiers or Windows bus IDs to CI. See [USB testing and recovery](docs/usb.md) for the distinction between enumeration and driver binding.
+
 ## Submit a change
 
 - Explain what changed and why. Include the target kernel release, commands to reproduce the result, and observed output.

@@ -19,6 +19,15 @@
       "options": { "cwd": "${workspaceFolder}" },
       "group": "build",
       "problemMatcher": []
+    },
+    {
+      "label": "KmodLab: Test virtual USB hotplug",
+      "type": "shell",
+      "command": "python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --live",
+      "windows": { "command": ".\\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --live" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
     }
   ]
 }

@@ -1,0 +1,99 @@
+# USB testing and recovery
+
+KmodLab v0.3 can hotplug a QEMU tablet or pass one physical USB device into a disposable Linux guest. Start with the tablet to test the framework without changing host hardware.
+
+## Virtual hotplug
+
+From PowerShell in the repository root, run the following command.
+
+```powershell
+.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --live
+```
+
+On Linux, replace `.\kmodlab.cmd` with `python3 -m kmodlab`. You can add `--all-cached` to run the virtual test on every cached kernel. No usbipd-win installation or physical USB device is needed.
+
+The [sample module](../examples/usb/labusb.c) matches the QEMU tablet's USB ID. It logs probe and disconnect callbacks and claims the test interface. It does not implement an input device. The guest loads the module first, then requests hotplug over the serial channel. KmodLab uses a private QEMU Machine Protocol socket to add and remove the device on an xHCI controller.
+
+A successful hotplug test reports these events in order.
+
+```text
+KML_USB_READY
+KML_USB_PRESENT 0627:0001
+KML_USB_BOUND
+KML_USB_REMOVE
+KML_USB_ABSENT
+KML_USB_PRESENT 0627:0001
+KML_USB_BOUND
+```
+
+`KML_USB_PRESENT` confirms the guest saw the requested vendor and product IDs. With `--require-bound`, KmodLab also follows the interface's driver symlink in sysfs and checks that it points to the module under test. The generated `usb` template has an empty ID table and tests registration only. Use the bundled example for a binding test.
+
+## Physical devices on Windows
+
+**Choose an idle test device.** While attached to WSL, the device is unavailable to Windows and visible to all WSL2 distributions. The guest can send commands to the device. Avoid the adapter carrying your connection, mounted storage, keyboards, and other devices you rely on. The CLI checks the bus ID and VID:PID but does not check your active routes or mounted volumes.
+
+### 1. Prepare the host
+
+Install [usbipd-win](https://github.com/dorssel/usbipd-win) if needed. The installer creates a Windows service and firewall rule. Review [Microsoft's WSL USB guide](https://learn.microsoft.com/windows/wsl/connect-usb) for host requirements. KmodLab was tested with usbipd-win 5.3.0 and WSL2.
+
+```powershell
+winget install --exact --id dorssel.usbipd-win
+.\kmodlab.cmd setup --usb
+.\kmodlab.cmd usb
+```
+
+The setup command verifies the QEMU USB backend and downloads libusb into the private SDK cache if missing. Run it once before using physical passthrough offline. The inventory command is read-only. Add `--json` for machine-readable output. It omits device serial numbers and persistent sharing IDs. Windows inventory requires WSL interop.
+
+### 2. Share the selected device
+
+Use the **Windows** bus ID from the inventory. Replace the example values `1-3` and `1234:abcd` below with the bus ID and VID:PID of your own test device. Check that both refer to the same row. In an elevated PowerShell window, run the following command if the row says `local`.
+
+```powershell
+usbipd bind --busid 1-3
+```
+
+Sharing persists across tests. KmodLab never binds, force-binds, or unbinds Windows devices itself. Skip this step for a device that is already shared.
+
+### 3. Run one guest
+
+For a first enumeration test, generate a registration-only module in a new directory. Run these commands in your normal PowerShell window.
+
+```powershell
+.\kmodlab.cmd init ..\usb-smoke --template usb
+.\kmodlab.cmd test ..\usb-smoke\kmodlab.toml --usb 1234:abcd --windows-bus 1-3 --offline
+```
+
+The runner prepares the image before taking the device. It checks that the requested Windows bus matches the ID, rejects an existing attachment, and waits for a unique writable Linux USB node. QEMU receives that device after the guest loads the test module. KmodLab requests detachment when the run finishes, including ordinary error and interrupt paths. Check the inventory afterwards.
+
+For an actual driver, replace the TOML path with your project's configuration and add `--require-bound` to check its USB interface binding. No vendor firmware is injected. Use a single kernel, for example `-k 7.0.0-48-generic`. Physical tests reject `--all-cached` and multi-kernel selections.
+
+### 4. Stop sharing when finished
+
+If you created the share, use elevated PowerShell to remove it after your test.
+
+```powershell
+usbipd list
+usbipd unbind --busid 1-3
+usbipd list
+```
+
+Do not unbind an existing share you intend to keep. Check that the expected Windows driver has reclaimed the device.
+
+## Native Linux or a device already attached to WSL
+
+Run `python3 -m kmodlab usb` and confirm a unique match with read/write access to its device node. Omit `--windows-bus` for a device already visible to Linux.
+
+```bash
+python3 -m kmodlab setup --usb
+python3 -m kmodlab test /path/to/kmodlab.toml --usb 1234:abcd
+```
+
+KmodLab leaves an existing WSL attachment in place. To release a device you attached manually, use `usbipd detach --busid 1-3` with its actual Windows bus ID.
+
+## Reconnection, reports, and limits
+
+- `--replug` performs one guest-side unplug and reconnect. The runner waits for QEMU's deletion event and for sysfs to show that the device disappeared. It then looks for the same VID:PID on the same Linux port and adds the device again. This does not cut USB power, follow a change of product ID, or automatically recover a lost Windows connection.
+- `--live` displays kernel output while the guest runs. Each run keeps the raw `serial.log`. It can contain physical device serial numbers. Redact identifiers before sharing logs. The successful run's `status.json` contains a compact USB event list and the requested checks.
+- Allow enough time in `test.timeout` for boot, enumeration, and optional replug. The guest waits up to about 15 seconds for enumeration, 15 seconds for binding, and 10 seconds for removal. The overall guest timeout still applies.
+- If a run exits unexpectedly, check `usbipd list`. If your device is still attached, use `usbipd detach --busid 1-3` with the correct bus ID. Confirm the device identity before acting. A forcibly terminated process or a WSL shutdown can prevent automatic cleanup.
+- A Windows filter warning alone does not establish that normal sharing will fail. KmodLab does not force driver replacement. If the hardware stops responding, end the test and follow the device manufacturer's recovery instructions.

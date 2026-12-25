@@ -46,6 +46,10 @@ runs/demo_net-<id>/
 
 The summary records the action, module name, requested releases, overall status, and an ordered list of per-kernel results. Each result includes the last stage reached. For example, a cache miss in offline mode fails during `setup`, while a missing sysfs entry fails during `boot`. The runner updates the summary after each target. A failed target does not stop later builds. A user interrupt stops the run.
 
+## Choose a USB test
+
+See [USB testing and recovery](usb.md) for virtual hotplug, Windows sharing, physical passthrough, and live serial logs. Hardware access is opt-in on the command line. Use one explicit kernel for a physical device if the project defines a matrix.
+
 ## Configure a module
 
 KmodLab reads TOML and rejects unknown keys, so a misspelled setting cannot silently skip a check. The [virtual Ethernet example](../examples/vnet/kmodlab.toml) shows how to test an interface without hardware.
@@ -79,7 +83,7 @@ Replace the example names and device ID with values from your driver. The regist
 1. **Prepare the SDK.** KmodLab caches tools under `/var/tmp/kmodlab-<uid>/`. The SDK files `kernel.release` and `packages.txt` record the selected kernel and package checksums. Existing v0.1 SDKs work without migration. The first kernel lives alongside the shared tools. Additional kernels live under `kernels/<release>/` with separate release and package records.
 2. **Build the module.** KmodLab copies the driver directory into a temporary workspace and runs `make -C <headers> M=<source-copy> modules`. Kbuild must place the target `.ko` directly in that copy. Keep the source directory small and self-contained. References and symlinks to files outside the directory may break after copying.
 3. **Resolve dependencies.** KmodLab follows the hard dependencies reported by `modinfo -F depends` and collects compressed modules from the Ubuntu kernel package. It loads each dependency once, before the modules that need it. Each run supports one out-of-tree target. Additional out-of-tree dependencies, soft dependencies, module parameters, and vendor firmware are outside the current scope.
-4. **Run the guest.** The [guest init script](../kmodlab/init.sh) uses BusyBox to mount procfs and sysfs, load each module, and run the configured checks. The host verifies the kernel release and marker order, then scans the complete serial log for guest failures, panics, oopses, bugs, and kernel warnings.
+4. **Run the guest.** The [guest init script](../kmodlab/init.sh) uses BusyBox to mount procfs and sysfs, load each module, and run the configured checks. When you request a USB device, the host attaches it after module loading and the guest checks it before the usual sysfs and network checks. The host verifies the kernel release and marker order, then scans the complete serial log for guest failures, panics, oopses, bugs, and kernel warnings.
 5. **Review the results.** The guest powers off and KmodLab releases the temporary build directory. Each run keeps its own artifacts under `runs/`. Remove old run directories when you no longer need them. Review logs for local paths and personal information before sharing them.
 
 ## Troubleshooting

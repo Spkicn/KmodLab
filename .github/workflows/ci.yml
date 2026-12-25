@@ -27,6 +27,8 @@ jobs:
           apt-get install -y --no-install-recommends python3 curl ca-certificates binutils kmod bc perl libelf1t64 libgnutls30t64 libglib2.0-0t64 libseccomp2 libudev1
       - name: Run the virtual Ethernet example
         run: python3 -m kmodlab test
+      - name: Verify the virtual USB driver before and after hotplug
+        run: python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --offline
       - name: Test generated projects offline
         run: |
           for template in minimal usb vnet; do
