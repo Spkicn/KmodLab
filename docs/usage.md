@@ -1,11 +1,58 @@
 # Configuration and troubleshooting
 
+## Select kernels
+
+Run `python3 -m kmodlab kernels --available` on Ubuntu or `.\kmodlab.cmd kernels --available` in PowerShell. The asterisk marks the default kernel. A `cached` entry has a local release record. An `indexed` entry has matching image, header, and module package names in the local APT indexes. A mirror may stop serving an older build before you refresh those indexes.
+
+KmodLab selects kernels in the following order.
+
+1. Repeated `-k RELEASE` arguments replace the configuration's release list. Alternatively, `--all-cached` selects every locally cached release, newest first, and disables SDK downloads.
+2. Without a CLI selection, KmodLab uses the project's `[kernel]` table when present.
+3. Otherwise, it uses the default selected by `use RELEASE` or the first kernel in the SDK. A fresh installation follows Ubuntu's `linux-headers-generic` package unless you specify an exact release.
+
+For example, add this table to a project configuration to test the same module against two kernel builds.
+
+```toml
+[kernel]
+releases = ["7.0.0-34-generic", "7.0.0-48-generic"]
+```
+
+The list must contain at least one full Ubuntu 7.0 generic release. The runner skips repeated names and preserves the order of the first occurrence. These commands prepare both releases, switch the default, and override it for a single offline build.
+
+```powershell
+.\kmodlab.cmd setup -k 7.0.0-34-generic -k 7.0.0-48-generic
+.\kmodlab.cmd use 7.0.0-48-generic
+.\kmodlab.cmd build --offline -k 7.0.0-34-generic
+```
+
+Only `use` changes an existing default. It verifies the cached kernel before saving the selection. This choice applies to KmodLab runs by the same Linux user in this distribution. It never replaces the WSL kernel. The `--offline` flag disables SDK downloads. Project Makefiles still run on the host and can access the network.
+
+## Inspect matrix results
+
+A single release retains the original `runs/<module>-<id>/status.json` layout. With two or more distinct releases, the runner creates one directory per release.
+
+```text
+runs/demo_net-<id>/
+  matrix.json
+  7.0.0-34-generic/
+    status.json
+    build.log
+    modinfo.txt
+    demo_net.ko
+    serial.log
+  7.0.0-48-generic/
+    ...
+```
+
+The summary records the action, module name, requested releases, overall status, and an ordered list of per-kernel results. Each result includes the last stage reached. For example, a cache miss in offline mode fails during `setup`, while a missing sysfs entry fails during `boot`. The runner updates the summary after each target. A failed target does not stop later builds. A user interrupt stops the run.
+
 ## Configure a module
 
 KmodLab reads TOML and rejects unknown keys, so a misspelled setting cannot silently skip a check. The [virtual Ethernet example](../examples/vnet/kmodlab.toml) shows how to test an interface without hardware.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
+| `kernel.releases` | User default | Optional nonempty list of exact kernel releases for both build and test. |
 | `module.name` | Required | Output filename without `.ko`. KmodLab converts hyphens to underscores when checking the loaded module name. |
 | `module.source` | Configuration file's directory | Source directory containing `Kbuild` or `Makefile`. Relative paths start at the configuration file's directory. Absolute Linux paths and Windows drive paths under WSL also work. |
 | `test.alias_prefix` | Empty string | Require at least one alias from `modinfo` to start with this literal string. Wildcards have no special meaning. This check also runs during `build`. |
@@ -29,7 +76,7 @@ Replace the example names and device ID with values from your driver. The regist
 
 ## How a test runs
 
-1. **Prepare the SDK.** KmodLab caches tools under `/var/tmp/kmodlab-<uid>/`. The SDK files `kernel.release` and `packages.txt` record the selected kernel and package checksums. Repeated runs reuse that kernel until you replace the cache.
+1. **Prepare the SDK.** KmodLab caches tools under `/var/tmp/kmodlab-<uid>/`. The SDK files `kernel.release` and `packages.txt` record the selected kernel and package checksums. Existing v0.1 SDKs work without migration. The first kernel lives alongside the shared tools. Additional kernels live under `kernels/<release>/` with separate release and package records.
 2. **Build the module.** KmodLab copies the driver directory into a temporary workspace and runs `make -C <headers> M=<source-copy> modules`. Kbuild must place the target `.ko` directly in that copy. Keep the source directory small and self-contained. References and symlinks to files outside the directory may break after copying.
 3. **Resolve dependencies.** KmodLab follows the hard dependencies reported by `modinfo -F depends` and collects compressed modules from the Ubuntu kernel package. It loads each dependency once, before the modules that need it. Each run supports one out-of-tree target. Additional out-of-tree dependencies, soft dependencies, module parameters, and vendor firmware are outside the current scope.
 4. **Run the guest.** The [guest init script](../kmodlab/init.sh) uses BusyBox to mount procfs and sysfs, load each module, and run the configured checks. The host verifies the kernel release and marker order, then scans the complete serial log for guest failures, panics, oopses, bugs, and kernel warnings.
@@ -45,7 +92,7 @@ Run `wsl -l -v` in PowerShell. Set `$env:KMODLAB_DISTRO` to the registered name 
 
 Check connectivity from Ubuntu and refresh the indexes with `sudo apt-get update`. KmodLab tries the official Ubuntu archive first, then the University of Science and Technology of China mirror. It checks each download against the digest from the local APT index.
 
-To select a newer kernel, wait until all runs finish. Run `doctor`, rename the SDK directory it reports to keep a backup, and run `setup` again.
+To try a newer kernel, run `kernels --available`, then `setup -k RELEASE`. Run `use RELEASE` if you want to make it the default. No system kernel upgrade is required.
 
 ### The log mentions unsigned modules or skipped BTF generation
 

@@ -10,6 +10,15 @@
       "group": { "kind": "build", "isDefault": true },
       "presentation": { "reveal": "always", "clear": true },
       "problemMatcher": []
+    },
+    {
+      "label": "KmodLab: Test all cached kernels",
+      "type": "shell",
+      "command": "python3 -m kmodlab test --all-cached",
+      "windows": { "command": ".\\kmodlab.cmd test --all-cached" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
     }
   ]
 }

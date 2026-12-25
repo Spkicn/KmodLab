@@ -18,7 +18,7 @@ def build(project, work, out, version, env):
     ignore = shutil.ignore_patterns(".git", "runs", "*.ko", "*.o", "*.mod", "*.mod.c",
                                     ".*.cmd", "Module.symvers", "modules.order", ".tmp_versions")
     shutil.copytree(project.source, src, ignore=ignore, symlinks=True)
-    headers = sdk.SDK / "usr/src" / f"linux-headers-{version}"
+    headers = sdk.target_root(version) / "usr/src" / f"linux-headers-{version}"
     cmd = ["make", "-j4", "-C", headers, f"M={src}", "CC=x86_64-linux-gnu-gcc", "modules"]
     with (out / "build.log").open("wb") as f:
         result = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT)
@@ -54,7 +54,7 @@ def initramfs(project, ko, work, version, env):
     (root / "bin/sh").symlink_to("busybox")
     for f in (sdk.SDK / "lib/firmware").glob("regulatory.db*"):
         shutil.copy(f, root / "lib/firmware")
-    modules = sdk.SDK / "usr/lib/modules" / version / "kernel"
+    modules = sdk.target_root(version) / "usr/lib/modules" / version / "kernel"
     index = {p.name.removesuffix(".ko.zst").replace("-", "_"): p
              for p in modules.rglob("*.ko.zst")}
 
@@ -86,7 +86,7 @@ def boot(project, work, out, version, env, order):
            "-nodefaults", "-no-reboot", "-display", "none", "-nic", "none", "-monitor", "none",
            "-serial", "stdio", "-L", sdk.SDK / "usr/share/qemu",
            "-bios", sdk.SDK / "usr/share/seabios/bios-256k.bin",
-           "-kernel", sdk.SDK / "boot" / f"vmlinuz-{version}", "-initrd", work / "initrd",
+           "-kernel", sdk.target_root(version) / "boot" / f"vmlinuz-{version}", "-initrd", work / "initrd",
            "-append", "console=ttyS0 panic=1 oops=panic"]
     log = out / "serial.log"
     with log.open("wb") as serial:
@@ -99,20 +99,25 @@ def boot(project, work, out, version, env, order):
     validate_log(text, version, project, order)
 
 
-def run(action, project, output):
-    output.mkdir(parents=True, exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix=f"{project.name}-", dir=output))
-    print(f"Results: {out}", flush=True)
+def save_json(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+def run_one(action, project, out, release, offline):
+    out.mkdir(exist_ok=True)
     status = {"action": action, "module": project.name, "status": "running", "stage": "setup"}
 
+    if release is not None:
+        status["kernel"] = release
+
     def save():
-        tmp = out / "status.tmp"
-        tmp.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n")
-        os.replace(tmp, out / "status.json")
+        save_json(out / "status.json", status)
 
     save()
     try:
-        version = sdk.setup()
+        version = sdk.setup(release, offline)
         status.update(kernel=version, stage="build")
         save()
         print(f"Building {project.name}.ko for Linux {version}", flush=True)
@@ -135,5 +140,44 @@ def run(action, project, output):
         raise
     status.update(status="passed", stage="done")
     save()
-    print(f"PASS {action} {project.name} {version}")
+    print(f"PASS {action} {project.name} {version}", flush=True)
+
+
+def run(action, project, output, releases, offline=False):
+    output.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix=f"{project.name}-", dir=output))
+    print(f"Results: {out}", flush=True)
+    if len(releases) == 1:
+        run_one(action, project, out, releases[0], offline)
+        return out
+
+    # A failure on one kernel must not hide results for later releases.
+    results = []
+    report = {"action": action, "module": project.name, "status": "running",
+              "requested": releases, "results": results}
+    summary = out / "matrix.json"
+    save_json(summary, report)
+    for version in releases:
+        folder = out / version
+        try:
+            run_one(action, project, folder, version, offline)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"FAIL {version}: {error}", flush=True)
+            if not (folder / "status.json").exists():
+                raise
+        except KeyboardInterrupt:
+            report["status"] = "interrupted"
+            save_json(summary, report)
+            raise
+        results.append(json.loads((folder / "status.json").read_text()))
+        save_json(summary, report)
+
+    failed = [row for row in results if row["status"] != "passed"]
+    report["status"] = "failed" if failed else "passed"
+    save_json(summary, report)
+    print(f"Matrix: {len(results) - len(failed)}/{len(results)} passed")
+    for row in results:
+        print(f"  {row['kernel']:26} {row['status']:8} {row['stage']}")
+    if failed:
+        raise RuntimeError("Matrix failed for " + ", ".join(row["kernel"] for row in failed))
     return out

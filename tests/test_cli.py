@@ -17,6 +17,9 @@ class CliTests(unittest.TestCase):
     def test_help_explains_each_command(self):
         for command, phrase in [
             ("doctor", "host environment"),
+            ("kernels", "default selection"),
+            ("use", "cached kernel"),
+            ("init", "new directory"),
             ("setup", "target kernel"),
             ("build", "verify its metadata"),
             ("test", "configured checks"),
@@ -27,6 +30,17 @@ class CliTests(unittest.TestCase):
                 self.assertIn(phrase, " ".join(result.stdout.split()))
                 if command in ("build", "test"):
                     self.assertIn("examples/vnet/kmodlab.toml", result.stdout)
+
+    def test_matrix_selectors_are_exclusive(self):
+        result = self.invoke("test", "-k", "7.0.0-34-generic", "--all-cached")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--all-cached", result.stderr)
+
+    def test_invalid_release_does_not_start_a_build(self):
+        result = self.invoke("build", "-k", "../bad")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Expected an Ubuntu 7.0 release", result.stderr)
+        self.assertNotIn("Results:", result.stdout)
 
     def test_config_error_names_the_unknown_key(self):
         with tempfile.TemporaryDirectory() as tmp:

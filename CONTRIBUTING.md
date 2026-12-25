@@ -33,4 +33,4 @@ Expect a nonzero exit code. In the new run directory, check that `status.json` r
 - Keep generated modules, caches, vendor firmware, private configurations, and raw logs out of the repository. Remove local paths and personal information from excerpts you share.
 - Confirm that you can contribute the code under [GPL-2.0-only](LICENSE).
 
-[GitHub Actions](.github/workflows/ci.yml) runs the unit tests and shell syntax check on pushes and pull requests. A manual workflow run also executes the QEMU integration test.
+[GitHub Actions](.github/workflows/ci.yml) runs the unit tests and shell syntax check on pushes and pull requests. A manual workflow run also exercises the sample and all three project templates in QEMU. When changing kernel selection or packaging, test at least two cached releases with `python3 -m kmodlab test --all-cached` and inspect the combined `matrix.json` report.

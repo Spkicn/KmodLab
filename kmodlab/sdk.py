@@ -13,7 +13,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .releases import check_release, version_key
+
 CACHE = Path(f"/var/tmp/kmodlab-{os.getuid()}")
+# Keep the first kernel alongside the tools for compatibility with v0.1.
 SDK = CACHE / "ubuntu-26.04-amd64-v1"
 REQUIRED = "apt-cache apt-get curl dpkg-deb modinfo as ld nm objcopy perl bc awk".split()
 PACKAGES = """
@@ -43,23 +46,93 @@ def environment(sdk=SDK):
                 LD_LIBRARY_PATH=str(sdk / "usr/lib/x86_64-linux-gnu"), LC_ALL="C")
 
 
-def kernel(sdk=SDK):
-    version = (sdk / "kernel.release").read_text().strip()
-    if not re.fullmatch(r"7\.0\.\d+-\d+-generic", version):
-        raise RuntimeError("Invalid kernel release in the SDK cache.")
-    return version
+def kernel(root):
+    return check_release((root / "kernel.release").read_text().strip())
 
 
-def verify(sdk=SDK):
-    k = kernel(sdk)
-    for name in (f"boot/vmlinuz-{k}", f"usr/src/linux-headers-{k}/Makefile",
-                 f"usr/lib/modules/{k}/kernel", "usr/bin/busybox", "usr/share/seabios/bios-256k.bin"):
-        if not (sdk / name).exists():
+def default_release():
+    selection = CACHE / "default.release"
+    if selection.is_file():
+        return check_release(selection.read_text().strip())
+    return kernel(SDK) if SDK.exists() else None
+
+
+def target_root(release):
+    check_release(release)
+    if SDK.exists() and kernel(SDK) == release:
+        return SDK
+    return CACHE / "kernels" / release
+
+
+def cached_releases():
+    versions = {kernel(SDK)} if SDK.exists() else set()
+    for path in (CACHE / "kernels").glob("*/kernel.release"):
+        if path.parent.name == kernel(path.parent):
+            versions.add(path.parent.name)
+    return sorted(versions, key=version_key, reverse=True)
+
+
+def kernel_packages(k):
+    return [f"linux-headers-{k.removesuffix('-generic')}", f"linux-headers-{k}",
+            f"linux-image-{k}", f"linux-modules-{k}"]
+
+
+def available():
+    names = set(subprocess.check_output(["apt-cache", "pkgnames"], text=True).splitlines())
+    candidates = {m[1] for name in names if
+                  (m := re.fullmatch(r"linux-image-(7\.0\.[0-9]+-[0-9]+-generic)", name))}
+    return {k for k in candidates if names.issuperset(kernel_packages(k))}
+
+
+def recommended():
+    deps = subprocess.check_output(["apt-cache", "depends", "linux-headers-generic"],
+                                   text=True, env=dict(os.environ, LC_ALL="C"))
+    match = re.search(r"Depends: linux-headers-(7\.0\.\d+-\d+-generic)\b", deps)
+    if not match:
+        raise RuntimeError("No Ubuntu 7.0 generic kernel found. Refresh the APT indexes.")
+    return match[1]
+
+
+def list_kernels(include_available):
+    preflight()
+    installed = set(cached_releases())
+    versions = installed | (available() if include_available else set())
+    default = default_release()
+    print(f"{'RELEASE':26} {'STATE':12} DEFAULT")
+    for k in sorted(versions, key=version_key, reverse=True):
+        state = "cached" if k in installed else "indexed"
+        print(f"{k:26} {state:12} {'*' if k == default else ''}".rstrip())
+    if not versions:
+        print("No kernels found. Try 'kernels --available' or 'setup'.")
+
+
+def verify(root, tools, release):
+    if kernel(root) != release:
+        raise RuntimeError(f"Cached kernel does not match {release}.")
+    for name in (f"boot/vmlinuz-{release}", f"usr/src/linux-headers-{release}/Makefile",
+                 f"usr/lib/modules/{release}/kernel"):
+        if not (root / name).exists():
+            raise RuntimeError(f"Missing kernel component: {name}")
+    for name in ("usr/bin/busybox", "usr/share/seabios/bios-256k.bin"):
+        if not (tools / name).exists():
             raise RuntimeError(f"Missing SDK component: {name}")
     for tool in ("qemu-system-x86_64", "x86_64-linux-gnu-gcc", "make", "zstd", "cpio", "pahole"):
-        subprocess.run([sdk / "usr/bin" / tool, "--version"], env=environment(sdk),
+        subprocess.run([tools / "usr/bin" / tool, "--version"], env=environment(tools),
                        stdout=subprocess.DEVNULL, check=True)
-    return k
+
+
+def use(release):
+    """Change the default only after checking a complete, cached target."""
+    preflight()
+    with (CACHE / "setup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        root = target_root(release)
+        if not root.is_dir():
+            raise RuntimeError(f"Run 'setup -k {release}' before selecting this kernel.")
+        verify(root, SDK, release)
+        path = CACHE / "default.tmp"
+        path.write_text(release + "\n")
+        path.replace(CACHE / "default.release")
 
 
 def fetch(row, dest):
@@ -80,34 +153,40 @@ def fetch(row, dest):
     raise RuntimeError(f"Could not download or verify {name}. Check your connection and APT indexes.")
 
 
-def setup():
+def install(release, destination, with_tools):
+    names = kernel_packages(release) + (PACKAGES if with_tools else [])
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        root = Path(tmp) / "sdk"
+        root.mkdir()
+        rows = subprocess.check_output(["apt-get", "--print-uris", "download", *names],
+                                       cwd=tmp, env=dict(os.environ, LC_ALL="C"), text=True).splitlines()
+        if len(rows) != len(names):
+            raise RuntimeError("APT returned an incomplete package list.")
+        print(f"Downloading and verifying {len(rows)} packages for Linux {release}...", flush=True)
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for package in pool.map(lambda row: fetch(row, Path(tmp)), rows):
+                subprocess.run(["dpkg-deb", "-x", package, root], check=True)
+        (root / "kernel.release").write_text(release + "\n")
+        (root / "packages.txt").write_text("\n".join(" ".join(shlex.split(r)[1:]) for r in rows) + "\n")
+        verify(root, root if with_tools else SDK, release)
+        destination.parent.mkdir(exist_ok=True)
+        root.rename(destination)
+
+
+def setup(release=None, offline=False):
     preflight()
     with (CACHE / "setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if SDK.exists():
-            return verify()
-        with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-            root = Path(tmp) / "sdk"
-            root.mkdir()
-            env = dict(os.environ, LC_ALL="C")
-            deps = subprocess.check_output(["apt-cache", "depends", "linux-headers-generic"],
-                                           text=True, env=env)
-            match = re.search(r"Depends: linux-headers-(7\.0\.\d+-\d+-generic)\b", deps)
-            if not match:
-                raise RuntimeError("Ubuntu 7.0 generic kernel headers are unavailable. Refresh the APT indexes.")
-            k = match[1]
-            names = [f"linux-headers-{k.removesuffix('-generic')}", f"linux-headers-{k}",
-                     f"linux-image-{k}", f"linux-modules-{k}", *PACKAGES]
-            rows = subprocess.check_output(["apt-get", "--print-uris", "download", *names],
-                                           cwd=tmp, env=env, text=True).splitlines()
-            if len(rows) != len(names):
-                raise RuntimeError("APT returned an incomplete package list.")
-            print(f"Downloading and verifying {len(rows)} packages for Linux {k}...", flush=True)
-            with ThreadPoolExecutor(max_workers=5) as pool:
-                for package in pool.map(lambda row: fetch(row, Path(tmp)), rows):
-                    subprocess.run(["dpkg-deb", "-x", package, root], check=True)
-            (root / "kernel.release").write_text(k + "\n")
-            (root / "packages.txt").write_text("\n".join(" ".join(shlex.split(r)[1:]) for r in rows) + "\n")
-            verify(root)
-            root.rename(SDK)
-            return k
+        k = check_release(release) if release is not None else default_release()
+        if k is None and offline:
+            raise RuntimeError("No default kernel cached. Run 'setup' first.")
+        k = k or recommended()
+        first = not SDK.exists()
+        root = SDK if first else target_root(k)
+        if root.exists():
+            verify(root, SDK, k)
+        elif offline:
+            raise RuntimeError(f"Kernel {k} is unavailable offline. Run 'setup -k {k}' first.")
+        else:
+            install(k, root, with_tools=first)
+        return k

@@ -25,11 +25,19 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends python3 curl ca-certificates binutils kmod bc perl libelf1t64 libgnutls30t64 libglib2.0-0t64 libseccomp2 libudev1
-      - run: python3 -m kmodlab test
+      - name: Run the virtual Ethernet example
+        run: python3 -m kmodlab test
+      - name: Test generated projects offline
+        run: |
+          for template in minimal usb vnet; do
+            python3 -m kmodlab init "demo-$template" --template "$template"
+            python3 -m kmodlab test "demo-$template/kmodlab.toml" --all-cached
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: guest-logs
           path: |
-            runs/*/*.log
-            runs/*/status.json
+            runs/**/*.log
+            runs/**/status.json
+            runs/**/matrix.json

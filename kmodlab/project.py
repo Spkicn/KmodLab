@@ -5,6 +5,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from .releases import check_release
+
 
 @dataclass(frozen=True)
 class Project:
@@ -14,6 +16,7 @@ class Project:
     interface: str = ""
     alias_prefix: str = ""
     timeout: int = 90
+    releases: tuple[str, ...] = ()
 
     @property
     def module(self):
@@ -25,9 +28,11 @@ def parse(path):
         doc = tomllib.load(f)
     mod = doc.get("module", {})
     test = doc.get("test", {})
-    if not isinstance(mod, dict) or not isinstance(test, dict):
-        raise ValueError("[module] and [test] must be TOML tables.")
-    unknown = ((doc.keys() - {"module", "test"}) | (mod.keys() - {"name", "source"})
+    kernel = doc.get("kernel", {})
+    if not all(isinstance(table, dict) for table in (mod, test, kernel)):
+        raise ValueError("[module], [test] and [kernel] must be TOML tables.")
+    unknown = ((doc.keys() - {"module", "test", "kernel"}) | (mod.keys() - {"name", "source"})
+               | (kernel.keys() - {"releases"})
                | (test.keys() - {"interface", "sysfs", "timeout", "alias_prefix"}))
     if unknown:
         raise ValueError(f"Unknown configuration keys: {', '.join(sorted(unknown))}")
@@ -55,7 +60,11 @@ def parse(path):
     timeout = test.get("timeout", 90)
     if type(timeout) is not int or not 1 <= timeout <= 600:
         raise ValueError("test.timeout must be an integer between 1 and 600 seconds.")
-    return Project(source, name, tuple(checks), iface, alias, timeout)
+    releases = kernel.get("releases", [])
+    if not isinstance(releases, list) or ("releases" in kernel and not releases):
+        raise ValueError("kernel.releases must be a nonempty list of Ubuntu kernel releases.")
+    return Project(source, name, tuple(checks), iface, alias, timeout,
+                   tuple(check_release(k) for k in releases))
 
 
 def config_path(value, base=Path(".")):

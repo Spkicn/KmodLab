@@ -4,11 +4,11 @@ Build an out-of-tree Linux kernel module on Windows with WSL2, then load it in a
 
 The [sample Ethernet driver](examples/vnet/) creates a virtual interface called `lab0`. KmodLab checks that the interface exists, brings it up, and brings it back down. You can run the example on one computer without a physical adapter, vendor firmware, or a remote server.
 
-**Version 0.1.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
+**Version 0.2.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
 
 ## Run the example
 
-You need Ubuntu 26.04 on x86_64, either under WSL2 or on a Linux host. Allow at least 1.5 GiB of free space during setup. The cached tools take about 600 MiB. QEMU uses software emulation with two virtual CPUs and 768 MiB of guest memory, so nested virtualization is optional.
+You need Ubuntu 26.04 on x86_64, either under WSL2 or on a Linux host. Allow at least 1.5 GiB of free space during setup. The first SDK takes about 600 MiB. Each additional kernel uses about 360 MiB and shares the compiler and QEMU. QEMU uses software emulation with two virtual CPUs and 768 MiB of guest memory, so nested virtualization is optional.
 
 ### Windows with WSL2
 
@@ -55,6 +55,35 @@ PASS test labnet 7.0.0-48-generic
 
 Use the final `PASS` line and exit code to determine the result. KmodLab waits for QEMU to exit and checks the entire serial log. A kernel panic after `KML_CHECKS_DONE`, a timeout, or a missing marker still fails the test.
 
+## Start a driver project
+
+From the repository root, create a project in a **new** directory. The Windows launcher resolves relative paths from the directory where you invoke it.
+
+```powershell
+.\kmodlab.cmd init ..\demo-net --template vnet
+.\kmodlab.cmd test ..\demo-net\kmodlab.toml
+```
+
+| Template | Guest check |
+| --- | --- |
+| `minimal` (default) | Load a small kernel module and confirm it appears in `/proc/modules`. |
+| `vnet` | Register a virtual Ethernet device and exercise its link state. |
+| `usb` | Register a USB driver with an empty ID table and verify its sysfs entry. No hardware is attached. |
+
+Each project includes C source, a Kbuild file, a TOML configuration, and Git ignore rules. `init` refuses to overwrite existing directories. The module name defaults to the directory name with hyphens replaced by underscores. Use `--name demo_net` to specify a different C identifier.
+
+## Run a kernel matrix
+
+List available releases, then choose exact names from the output. These examples use two Ubuntu 7.0 kernel builds.
+
+```powershell
+.\kmodlab.cmd kernels --available
+.\kmodlab.cmd setup -k 7.0.0-34-generic -k 7.0.0-48-generic
+.\kmodlab.cmd test --all-cached
+```
+
+To compare specific releases, repeat `-k` on `build` or `test`. Use `--offline` to forbid SDK downloads. You can also [pin a matrix in TOML](docs/usage.md#select-kernels). The runner tests each kernel separately, keeps going after a failed target, and exits with a nonzero status if any target fails.
+
 ## Test your own driver
 
 Place a file named `kmodlab.toml` beside your driver's `Kbuild` or `Makefile`. For a build that produces `my_driver.ko`, use the following configuration.
@@ -79,21 +108,24 @@ This checks that the module builds and loads. Add sysfs or interface checks if t
 
 | Command | What it does |
 | --- | --- |
-| `doctor` | Checks the host, required tools, and any existing SDK. |
+| `doctor` | Checks the host, required tools, and default kernel. |
+| `init DIR [--template TYPE]` | Creates a project without modifying existing directories. |
+| `kernels [--available]` | Lists cached releases, the default, and optionally the releases in local APT indexes. |
+| `use RELEASE` | Sets the default guest kernel for the current Linux user. |
 | `setup` | Prepares or verifies the cached compiler, target kernel, and QEMU. |
 | `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
 | `test [config]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 
 Both `build` and `test` default to [the sample configuration](examples/vnet/kmodlab.toml). Run any command with `--help` for its usage.
 
-Each build or test writes to a separate `runs/<module>-<id>/` directory. Start with `status.json` to see the result, last stage, module digest, and any error. Depending on how far the run progressed, the directory also contains `build.log`, `modinfo.txt`, the compiled `.ko`, and `serial.log`. Git ignores these files.
+Each build or test writes to a separate `runs/<module>-<id>/` directory. Start with `status.json` to see the result, last stage, module digest, and any error. Depending on how far the run progressed, the directory also contains `build.log`, `modinfo.txt`, the compiled `.ko`, and `serial.log`. For a multi-kernel run, each release has a subdirectory and the top-level `matrix.json` summarizes all targets. Git ignores these files.
 
 ## What the test covers
 
 The guest loads the module into its own kernel. It has no access to host disks, network interfaces, or USB devices through the QEMU configuration. **Build only trusted source code.** Kbuild, Makefiles, and build helpers run on the host before the guest starts. Use an unprivileged account when possible.
 
-The sample drops outgoing frames. It tests the interface lifecycle only. Physical device probing, firmware behavior, radio performance, and throughput require separate hardware tests. This version does not provide USB passthrough, device-specific emulation, or a kernel version matrix.
+The sample drops outgoing frames. It tests the interface lifecycle only. Physical device probing, firmware behavior, radio performance, and throughput require separate hardware tests. This version supports Ubuntu 7.0 generic kernel builds on x86_64. USB passthrough, device-specific emulation, and cross-series kernel tests are outside its scope.
 
 ## Contributing
 
-Read the [contribution guide](CONTRIBUTING.md) for local tests and pull request guidance. KmodLab is licensed under [GNU GPL version 2 only](LICENSE). The repository contains no Ubuntu package archives or vendor firmware.
+See the [changelog](CHANGELOG.md) for release notes. Read the [contribution guide](CONTRIBUTING.md) for local tests and pull request guidance. KmodLab is licensed under [GNU GPL version 2 only](LICENSE). The repository contains no Ubuntu package archives or vendor firmware.
