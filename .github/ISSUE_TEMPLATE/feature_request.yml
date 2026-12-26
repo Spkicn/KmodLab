@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a driver development or testing workflow.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: What are you trying to test?
+      description: Describe the module, environment and current limitation using public examples.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should KmodLab do?
+      description: A command, configuration snippet or expected result is helpful.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: How could we verify it?
+      description: Suggest a virtual test or describe the hardware dependency.

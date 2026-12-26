@@ -4,6 +4,12 @@ Use English for documentation, code comments, command output, error messages, te
 
 The framework lives in [kmodlab/](kmodlab/) and sample drivers live in [examples/](examples/). Keep device-specific checks in project configurations or examples. Describe what each new check verifies and how it reports a failure.
 
+## Report a problem
+
+Use the bug report form for reproducible failures. Include the exact command, host distribution and guest kernel release. If the problem occurs with a private driver, try to reproduce it with one of the [virtual examples](docs/examples.md). A short, redacted excerpt from `status.json` or the relevant log is usually enough. Review HTML reports and incident excerpts for local paths, addresses, serial numbers and proprietary information before posting.
+
+For a feature request, describe the driver behavior you need to test and how you would tell whether the check passed.
+
 ## Run the checks
 
 Run the following commands from the repository root on Linux or in WSL2. The unit tests use the Python 3.11+ standard library and run without QEMU.
@@ -48,6 +54,8 @@ Keep hardware tests opt-in. Do not add physical device identifiers or Windows bu
 For debugger changes, run `python3 -m kmodlab test --break-at lab_open` and check the source location in `diagnostics.json`. For trace changes, add `--usb-trace` to the virtual USB command above. Confirm the HTML report opens offline, the CSV contains only metadata, and the default test still runs without GDB.
 
 ## Submit a change
+
+Fork the repository, create a focused branch from `main` and open a pull request against `main`. Check your Git author email before committing if you prefer to keep it private.
 
 - Explain what changed and why. Include the target kernel release, commands to reproduce the result, and observed output.
 - Keep generated modules, caches, vendor firmware, private configurations, and raw logs out of the repository. Remove local paths and personal information from excerpts you share.

@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a reproducible build, guest or reporting problem.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Try a bundled virtual example if possible. Remove personal paths, device serial numbers, addresses and proprietary data. Share a short excerpt instead of a full run directory.
+  - type: input
+    id: version
+    attributes:
+      label: KmodLab version or commit
+      description: Run `python3 -m kmodlab --version` or `.\kmodlab.cmd --version`.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Host and guest
+      description: Include the Ubuntu version, CPU architecture, WSL2 or native Linux, and the selected guest release if available.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce the problem?
+      description: Give exact commands and a minimal public configuration. Mention any required hardware.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior
+      description: Include the exit code and the failing stage from status.json when available.
+    validations:
+      required: true
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: Relevant log excerpt
+      render: text

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="KmodLab">
+  <rect width="64" height="64" rx="10" fill="#162d45"/>
+  <g fill="none" stroke-width="6" stroke-linecap="square">
+    <path stroke="white" d="M17 15V49M17 36L38 15H47"/>
+    <path stroke="#73dfbc" d="M26 29L46 49H49"/>
+  </g>
+  <g fill="#73dfbc"><circle cx="48" cy="15" r="5"/><circle cx="49" cy="49" r="5"/></g>
+</svg>

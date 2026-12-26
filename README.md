@@ -1,18 +1,23 @@
-# KmodLab
+# <img src="docs/assets/mark.svg" width="36" height="36" alt=""> KmodLab
 
-Build an out-of-tree Linux kernel module on Windows with WSL2, then load it in a disposable QEMU guest. Each test boots a fresh kernel and saves the build output and serial log.
+[![Version 0.9.0 beta](docs/assets/version.svg)](CHANGELOG.md)
+[![License GPL-2.0-only](docs/assets/license.svg)](LICENSE)
 
-The [sample Ethernet driver](examples/vnet/) creates a virtual interface called `lab0`. KmodLab checks that the interface exists, brings it up, and brings it back down. You can run the example on one computer without a physical adapter, vendor firmware, or a remote server.
+Build and debug Linux kernel modules on Windows with WSL2 or on Ubuntu. KmodLab compiles your driver against a selected kernel, boots that kernel in a disposable QEMU guest and saves the results locally.
 
-**Version 0.9.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic and custom guests | [GPL-2.0-only](LICENSE)
+You can exercise USB callbacks, send Ethernet frames and reproduce a disconnect during a pending read on one computer. The bundled examples need no physical adapter or remote server.
+
+[Quick start](#run-the-example) | [Bring your driver](#test-your-own-driver) | [USB examples](docs/examples.md) | [Debugging](docs/debugging.md) | [Regression tests](docs/quality.md)
 
 ## Run the example
 
-You need Ubuntu 26.04 on x86_64, either under WSL2 or on a Linux host. Allow at least 1.5 GiB of free space during setup. The first SDK takes about 600 MiB. Each additional generic kernel uses about 360 MiB and shares the compiler and QEMU. QEMU uses software emulation with two virtual CPUs and 768 MiB of guest memory for generic kernels, so nested virtualization is optional.
+Use **Ubuntu 26.04 on x86_64**, either in WSL2 or on a Linux host. Allow at least 1.5 GiB of free space and Internet access for the first setup. QEMU uses software emulation, so nested virtualization is optional.
+
+**Build only trusted projects.** Kbuild, Makefiles and build helpers run on the host. Use an unprivileged Linux account when possible.
 
 ### Windows with WSL2
 
-Open PowerShell in the repository root. The launcher uses the WSL distribution named `Ubuntu` by default.
+Extract the source ZIP or clone the repository. Open PowerShell in the folder containing `kmodlab.cmd`. The launcher uses the WSL distribution named `Ubuntu` by default.
 
 ```powershell
 .\kmodlab.cmd doctor
@@ -42,6 +47,8 @@ KmodLab itself runs without `sudo`. On the first build or test, it selects a mat
 
 ### Check the result
 
+The [sample Ethernet driver](examples/vnet/) creates a virtual interface named `lab0`. The guest checks that the interface exists, brings it up and takes it down. Open `report.html` in the printed results directory to inspect the guest checkpoints.
+
 A successful run ends with output like this. The kernel release depends on the Ubuntu package indexes available during setup.
 
 ```text
@@ -55,6 +62,12 @@ PASS test labnet 7.0.0-48-generic
 
 Use the final `PASS` line and exit code to determine the result. KmodLab waits for QEMU to exit and checks the entire serial log. A kernel panic after `KML_CHECKS_DONE`, a timeout, or a missing marker still fails the test.
 
+## How it works
+
+![KmodLab on Ubuntu builds a module, boots a QEMU guest and collects build and serial logs for local reports.](docs/assets/architecture.svg)
+
+The first SDK takes about 600 MiB. Each extra generic kernel needs about 360 MiB. Generic guests use two virtual CPUs and 768 MiB of RAM. Each guest boots from an initramfs and powers off after the test. Your WSL or host kernel stays unchanged.
+
 ## Run a regression suite
 
 ```powershell
@@ -66,72 +79,29 @@ The [five virtual scenarios](examples/regression.toml) run on every cached kerne
 
 For memory and locking checks, run `.\kmodlab.cmd kernel-build -j 4` and use the printed release with `test -k RELEASE --kmemleak`. The optional build needs several GiB of disk space. See [debug kernels and regression testing](docs/quality.md) for KASAN, Lockdep, leak scans and custom profiles.
 
-## Debug a driver callback
+The following run exercised five virtual scenarios on two Ubuntu kernels and one custom debug kernel. Each result in the offline report links to the corresponding guest run.
 
-```powershell
-.\kmodlab.cmd setup --gdb
-.\kmodlab.cmd test --break-at lab_open --offline
-```
+![Regression report with all 15 case and kernel pairs passing](docs/assets/suite.png)
 
-KmodLab loads the module in QEMU, maps its live sections, and stops once when the guest activates the Ethernet interface. GDB records the source location and a short backtrace, then detaches. A missed breakpoint fails the test.
+## Investigate a failure
 
-Open `report.html` in the run directory for the result, source locations, and guest checkpoints. Reports work offline. See the [debugging guide](docs/debugging.md) for interactive GDB, the VS Code launch configuration, USB transfer traces, and analysis of saved runs.
+A kernel warning can fail a test even if the module loads. In this demonstration a test module deliberately triggered a warning. KmodLab matched the saved module digest and mapped the stack frame to `demo_warn.c`, line 7.
 
-## Stress asynchronous USB transfers
+![Warning with a serial log reference and a matching module source location](docs/assets/warning.png)
 
-The [async driver](examples/async/) submits four concurrent requests, handles a timed-out read and disconnects with another read in flight. Each cycle checks the driver's URB counts, unloads the module and verifies its removal.
+See [debugging and diagnostics](docs/debugging.md) for GDB breakpoints, USB transfer traces and analysis of saved runs.
 
-```powershell
-.\kmodlab.cmd test examples/async/kmodlab.toml --model examples/async/timeout.toml --cycles 5 --usb-trace
-```
+## Try a virtual device
 
-Open `report.html` for peak concurrency, reply order and cleanup counts. The [async guide](docs/async.md) explains the driver audit interface, negative test and scope of resource checks.
+| Task | Example |
+| --- | --- |
+| Verify probe and disconnect callbacks | [Hotplug a USB tablet](docs/examples.md#test-usb-hotplug-without-hardware) |
+| Check bulk requests and endpoint recovery | [Replay a USB protocol](docs/examples.md#test-a-usb-protocol-without-hardware) |
+| Read and write device registers | [Model a USB controller](docs/examples.md#test-a-stateful-usb-controller) |
+| Check Ethernet payloads and dropped frames | [Send and receive frames](docs/examples.md#send-and-receive-ethernet-frames-over-virtual-usb) |
+| Exercise retries and cancellation | [Stress async transfers](docs/examples.md#stress-asynchronous-usb-transfers) |
 
-## Send and receive Ethernet frames over virtual USB
-
-The [USB Ethernet driver](examples/usbnet/) registers `kml0` inside the guest. A separate checker verifies frame contents through the Linux network stack. KmodLab checks the USB exchanges, interface lifecycle and packet counters.
-
-```powershell
-.\kmodlab.cmd test examples/usbnet/kmodlab.toml --model examples/usbnet/device.toml
-.\kmodlab.cmd test examples/usbnet/kmodlab.toml --model examples/usbnet/loss.toml --replug --usb-trace
-```
-
-The second command injects a lost reply and a short frame on each connection. Expect five frames sent, three received and two dropped per session. See the [Ethernet guide](docs/ethernet.md) for MAC and MTU checks, deliberate payload corruption and the offline report.
-
-## Test a stateful USB controller
-
-The [controller example](examples/control/) uses real Linux `usb_control_msg` calls to write a virtual register, read it back, start the controller and poll its status. The driver verifies the final register value over a bulk endpoint.
-
-```powershell
-.\kmodlab.cmd model examples/control/device.toml
-.\kmodlab.cmd test examples/control/kmodlab.toml --model examples/control/device.toml --replug --usb-trace
-```
-
-The offline report shows each request and state transition. See the [control and state machine guide](docs/control.md) to define vendor requests, model retries and diagnose incorrect register addresses.
-
-## Test a USB protocol without hardware
-
-The [protocol example](examples/protocol/) pairs a Linux driver with a virtual USB device. Edit a TOML file to specify what the driver should send and how the device should respond.
-
-```powershell
-.\kmodlab.cmd model examples/protocol/device.toml
-.\kmodlab.cmd test examples/protocol/kmodlab.toml --model examples/protocol/device.toml
-.\kmodlab.cmd test examples/protocol/kmodlab.toml --model examples/protocol/recovery.toml --replug --usb-trace
-```
-
-The recovery test stalls a read and checks that the driver clears the halt and retries after each connection. Open `report.html` to inspect all ten transfers. The [model guide](docs/models.md) covers the file format, offline setup and a deliberately wrong request that should fail at a specific byte.
-
-## Test USB hotplug without hardware
-
-Run the [USB example](examples/usb/) with a simulated tablet. KmodLab loads the test module, attaches the tablet, checks that the module owns an interface, then removes the tablet and repeats the binding check after reconnecting it.
-
-```powershell
-.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --live
-```
-
-The final report includes the ordered USB events. The optional `--usb-trace` flag captures up to 256 transfer records in `usb-trace.csv` and an expandable HTML table, excluding packet payloads. Use `--live` on any test to follow the kernel serial log. VS Code also includes a **KmodLab: Test virtual USB hotplug** task.
-
-For a physical device, first run `.\kmodlab.cmd usb` to inspect Windows and Linux visibility. Follow the [USB passthrough guide](docs/usb.md) before attaching hardware. Only explicit command-line options can select a physical device.
+[Physical USB passthrough](docs/usb.md) is optional. It gives the guest control of the selected device until the session ends.
 
 ## Start a driver project
 
@@ -211,7 +181,7 @@ Each build or test writes to a separate `runs/<module>-<id>/` directory. Start w
 
 ## What the test covers
 
-The guest loads the module into its own kernel. By default QEMU exposes no host disks, network interfaces, or USB devices. Physical passthrough gives the guest control of the selected USB device until the session ends. **Build only trusted source code.** Kbuild, Makefiles, and build helpers run on the host before the guest starts. Use an unprivileged account when possible.
+The guest loads the module into its own kernel. By default QEMU exposes no host disks, network interfaces or physical USB devices.
 
 The default `vnet` sample drops outgoing frames. The `usbnet` sample tests a synthetic layer-2 protocol. The virtual USB test checks driver callbacks with a QEMU tablet. Physical USB enumeration alone does not demonstrate firmware loading, network connectivity, or throughput. This version supports Ubuntu 7.0 generic and locally built Linux 7.0 guests on x86_64. Cross-series kernels and vendor-specific hardware emulation remain outside its scope.
 
