@@ -165,6 +165,27 @@ def results(folder):
     return indexed
 
 
+def wireless_inputs(row):
+    data = row.get("wifi", {})
+    return (data.get("backend"), data.get("fault"), "minimum_mbps" in data, data.get("minimum_mbps"))
+
+
+def rate_delta(old, new):
+    left, right = old.get("wifi", {}), new.get("wifi", {})
+    if not left.get("backend") or left.get("backend") != right.get("backend"):
+        return None
+    rates = []
+    for data in (left, right):
+        transfer = data.get("download")
+        if not isinstance(transfer, dict) or transfer.get("bytes") != 1048576:
+            return None
+        rate = transfer.get("mbps")
+        if type(rate) not in (int, float) or not 0 < rate <= 100000:
+            return None
+        rates.append(rate)
+    return round(100 * (rates[1] / rates[0] - 1), 2)
+
+
 def differences(before, after):
     changes = []
     for key in sorted(before.keys() | after.keys()):
@@ -183,7 +204,8 @@ def differences(before, after):
                         "before": left, "after": right, "change": change,
                         "model_changed": paired and (old.get("protocol", {}).get("sha256") !=
                                                      new.get("protocol", {}).get("sha256")),
-                        "wifi_changed": paired and old.get("wifi", {}).get("fault") != new.get("wifi", {}).get("fault"),
+                        "wifi_changed": paired and wireless_inputs(old) != wireless_inputs(new),
+                        "download_delta_percent": rate_delta(old, new),
                         "parameters_changed": paired and old.get("parameters", {}) != new.get("parameters", {}),
                         "firmware_changed": paired and old.get("firmware", []) != new.get("firmware", []),
                         "module_changed": paired and old.get("sha256") != new.get("sha256")})
@@ -198,15 +220,18 @@ def compare(before, after):
     rows = []
     for row in changes:
         label = row["case"] or row["module"]
-        print(f"{label} {row['kernel']}: {row['change']}")
+        delta = row["download_delta_percent"]
+        rate = f"{delta:+.2f}%" if delta is not None else "-"
+        suffix = f" (download {rate})" if delta is not None else ""
+        print(f"{label} {row['kernel']}: {row['change']}{suffix}")
         tone = {"regressed": "bad", "missing": "bad", "fixed": "ok", "unchanged": "muted"}.get(row["change"], "")
         digests = ", ".join(k for k in ("model", "module", "firmware", "parameters", "wifi") if row[k + "_changed"]) or "-"
         cells = (row["case"] or "-", row["module"], row["kernel"], row["before"] or "-", row["after"] or "-")
         cells_html = "".join(f"<td>{report.e(v)}</td>" for v in cells)
         rows.append(f'<tr>{cells_html}<td class="{tone}">{report.e(row["change"])}</td>'
-                    f'<td>{report.e(digests)}</td></tr>')
+                    f'<td>{report.e(digests)}</td><td>{rate}</td></tr>')
     body = ('<section><h2>Result changes</h2><div class="scroll"><table><thead><tr>'
-            '<th>Case</th><th>Module</th><th>Kernel</th><th>Before</th><th>After</th><th>Change</th><th>Changed inputs</th>'
+            '<th>Case</th><th>Module</th><th>Kernel</th><th>Before</th><th>After</th><th>Change</th><th>Changed inputs</th><th>Download change</th>'
             '</tr></thead><tbody>' + "".join(rows) + "</tbody></table></div></section>")
     counts = {name: sum(r["change"] == name for r in changes)
               for name in ("regressed", "fixed", "missing", "added")}

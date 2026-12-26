@@ -22,13 +22,6 @@ pidfile /dhcp.pid
 option subnet 255.255.255.0
 option router 192.0.2.1
 EOF
-cat > /lease.sh <<'EOF'
-#!/bin/sh
-[ "$1" = bound ] || exit 0
-[ "$interface" = wlan1 ] && [ "$ip" = 192.0.2.2 ] && [ "$serverid" = 192.0.2.1 ] || exit 1
-ip addr add "$ip/24" dev "$interface" && touch /lease-ok
-EOF
-chmod +x /lease.sh
 touch /leases
 for iface in wlan0 wlan1; do
     [ "$(readlink -f "/sys/class/net/$iface/device/driver/module")" = /sys/module/mac80211_hwsim ] ||
@@ -66,24 +59,9 @@ if [ ! -f /wifi-no-dhcp ]; then
     dhcp_pid=$!
 fi
 echo KML_WIFI_AP
-bssid=$(cat /sys/class/net/wlan0/address) || fail wifi-bssid
-sta timeout 15 iw dev wlan1 scan freq 2412 > /scan || fail wifi-scan
-grep -Fq "BSS $bssid" /scan && grep -q 'SSID: KmodLab$' /scan || fail wifi-ssid
-echo KML_WIFI_SCAN
-sta timeout 15 iw dev wlan1 connect -w KmodLab 2412 "$bssid" || fail wifi-association
-sta iw dev wlan1 link > /link || fail wifi-link
-grep -Fq "Connected to $bssid" /link && grep -q 'SSID: KmodLab$' /link || fail wifi-association
-echo KML_WIFI_ASSOCIATED
-sta udhcpc -i wlan1 -s /lease.sh -n -q -t 4 -T 2 || fail wifi-dhcp
-[ -f /lease-ok ] || fail wifi-lease
-echo KML_WIFI_DHCP
-sta ip route get 192.0.2.1 | grep -q 'dev wlan1' || fail wifi-route
-sta ping -I wlan1 -c 3 -s 1472 -w 10 192.0.2.1 >/ping.log || { cat /ping.log; fail wifi-ping; }
-cat /ping.log
-grep -q '^3 packets transmitted, 3 packets received, 0% packet loss' /ping.log || fail wifi-ping
-echo KML_WIFI_PING
-sta iw dev wlan1 disconnect || fail wifi-disconnect
-sta iw dev wlan1 link | grep -q 'Not connected' || fail wifi-still-connected
-echo KML_WIFI_DISCONNECTED
+if [ -f /throughput ]; then
+    nc -l -p 39113 < /fixture >/dev/null &
+fi
+. /station.sh || fail wifi-station
 if [ -n "$dhcp_pid" ]; then kill "$dhcp_pid"; fi
 kill "$ap_pid" "$peer"

@@ -79,32 +79,46 @@ STEPS = ("ISOLATED", "AP", "SCAN", "ASSOCIATED", "DHCP", "PING", "DISCONNECTED")
 MARKERS = tuple("KML_WIFI_" + step for step in STEPS)
 
 
-def check_kernel(version):
+USB_MARKERS = ("KML_WIFI_OWNED", *MARKERS[2:])
+
+
+def check_kernel(version, physical=False):
     root = sdk.target_root(version)
     config = root / "boot" / f"config-{version}"
     options = set(config.read_text().splitlines()) if config.is_file() else set()
-    for option in ("CONFIG_MAC80211_HWSIM=m", "CONFIG_NET_NS=y", "CONFIG_INET=y", "CONFIG_PACKET=y"):
+    required = ("CONFIG_INET=y", "CONFIG_PACKET=y")
+    if physical:
+        if not options.intersection({"CONFIG_CFG80211=m", "CONFIG_CFG80211=y"}):
+            raise RuntimeError(f"Physical Wi-Fi needs CONFIG_CFG80211 on {version}.")
+    else:
+        required = ("CONFIG_MAC80211_HWSIM=m", "CONFIG_NET_NS=y", *required)
+    for option in required:
         if option not in options:
             raise RuntimeError(f"Wi-Fi lab needs {option} on {version}. Try an Ubuntu generic guest.")
 
 
-def install(root, fault):
+def install(root, fault, physical=False):
     for name in ["bin/iw", "bin/hostapd", "lib64/ld-linux-x86-64.so.2", *("lib/" + lib for lib in LIBS)]:
+        if physical and name == "bin/hostapd":
+            continue
         source = TOOLS / name
         if not source.resolve(strict=True).is_relative_to(TOOLS):
             raise RuntimeError("Unexpected link in Wi-Fi guest tools.")
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(source, root / name)
+    if physical:
+        return
     if fault == "no-dhcp":
         (root / "wifi-no-dhcp").touch()
     shutil.copyfile(Path(__file__).with_name("wifi.sh"), root / "wifi.sh")
 
 
-def evidence(log, fault=""):
+def evidence(log, fault="", physical=False, throughput=False, minimum=None):
+    markers = USB_MARKERS if physical else MARKERS
     lines = log.splitlines()
     observed = [line for line in lines if line.startswith("KML_WIFI_")]
     completed = []
-    for actual, expected in zip(observed, MARKERS):
+    for actual, expected in zip(observed, markers):
         if actual != expected:
             break
         completed.append(expected.removeprefix("KML_WIFI_"))
@@ -113,14 +127,33 @@ def evidence(log, fault=""):
     end = lines.index("KML_WIFI_PING") if "KML_WIFI_PING" in lines else len(lines)
     replies = [int(m[1]) for line in lines[start:end] if (m := re.fullmatch(
         r"1480 bytes from 192\.0\.2\.1: seq=(\d+) ttl=64 time[=<]\d+(?:\.\d+)? ms", line))]
-    return {"backend": MODULE, "fault": fault, "completed": completed,
-            "checkpoints_match": observed == list(MARKERS), "reply_sequences": replies,
-            "payload_bytes": 1472, "station": "wlan1", "access_point": "wlan0"}
+    if physical:
+        replies = [int(m[1]) for line in lines[start:end] if (m := re.fullmatch(r"KML_ECHO ([012])", line))]
+    record = {"backend": "usb" if physical else MODULE, "fault": fault, "completed": completed,
+              "checkpoints_match": observed == list(markers), "reply_sequences": replies,
+              "payload_bytes": 1472, "station": "USB station" if physical else "wlan1",
+              "access_point": "Pinned test AP" if physical else "wlan0"}
+    if throughput:
+        record["minimum_mbps"] = minimum
+        transfers = [line for line in lines if line.startswith("KML_TRANSFER")]
+        if len(transfers) == 1 and "KML_WIFI_PING" in lines and "KML_WIFI_DISCONNECTED" in lines:
+            match = re.fullmatch(r"KML_TRANSFER 1048576 ([1-9]\d{0,4})", transfers[0])
+            if match and end < lines.index(transfers[0]) < lines.index("KML_WIFI_DISCONNECTED"):
+                ticks = int(match[1])
+                record["download"] = {"bytes": 1048576, "milliseconds": ticks * 10,
+                                      "mbps": round(838.8608 / ticks, 4)}
+    return record
 
 
-def validate(log, fault):
-    record = evidence(log, fault)
+def validate(log, fault, physical=False, throughput=False, minimum=None):
+    record = evidence(log, fault, physical, throughput, minimum)
     if fault:
         raise RuntimeError("Expected the injected Wi-Fi fault to stop the guest.")
     if not record["checkpoints_match"] or sorted(record["reply_sequences"]) != [0, 1, 2]:
         raise RuntimeError("Incomplete Wi-Fi checkpoints or ICMP replies. See serial.log.")
+    if throughput:
+        if "download" not in record:
+            raise RuntimeError("Missing or invalid Wi-Fi download measurement.")
+        rate = record["download"]["mbps"]
+        if minimum is not None and rate < minimum:
+            raise RuntimeError(f"Wi-Fi download {rate} Mbit/s below required {minimum} Mbit/s.")

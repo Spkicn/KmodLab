@@ -38,6 +38,8 @@ For [firmware changes](docs/firmware.md), run `python3 -m kmodlab test examples/
 
 For [Wi-Fi lab](docs/wifi.md) changes, run `python3 -m kmodlab setup --wifi`, then `python3 -m kmodlab wifi --offline`. Repeat with `--fault no-dhcp`. Check for a nonzero exit, successful association and `KML_FAIL wifi-dhcp`.
 
+For [station changes](docs/station.md), run `sh -n kmodlab/station.sh` and `python3 -m kmodlab wifi --offline --throughput`. Repeat with `--fault short-download` and verify the expected length failure. Clearly distinguish simulated tests from hardware results.
+
 For USB or guest-supervision changes, run the virtual fixture as well.
 
 ```bash

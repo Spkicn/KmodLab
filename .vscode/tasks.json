@@ -30,6 +30,15 @@
       "problemMatcher": []
     },
     {
+      "label": "KmodLab: Measure a simulated Wi-Fi download",
+      "type": "shell",
+      "command": "python3 -m kmodlab wifi --throughput",
+      "windows": { "command": ".\\kmodlab.cmd wifi --throughput" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
       "label": "KmodLab: Run the regression suite",
       "type": "shell",
       "command": "python3 -m kmodlab suite examples/regression.toml --all-cached",

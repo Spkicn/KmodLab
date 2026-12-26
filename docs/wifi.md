@@ -37,6 +37,10 @@ Open `report.html` under the printed results directory. Each guest records `wifi
 | `KML_WIFI_PING` | The route uses wlan1. Three interface-bound echo requests with 1472-byte payloads all received replies. The host checks sequence numbers 0, 1 and 2. |
 | `KML_WIFI_DISCONNECTED` | The station confirmed it was disconnected. |
 
+## Measure a verified TCP download
+
+Add `--throughput` for a 1 MiB transfer from the simulated access point. Add `--min-mbps N` to enforce a minimum. See [measurement details and the short-download failure](station.md#optional-tcp-download). Testing a physical driver requires a separate [USB station test](station.md).
+
 ## Reproduce a DHCP failure
 
 ```powershell

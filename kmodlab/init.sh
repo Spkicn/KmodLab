@@ -11,6 +11,10 @@ stop_trace() {
     cat /transfers
 }
 fail() {
+    if [ -n "$active_station" ]; then
+        timeout 2 iw dev "$active_station" disconnect >/dev/null 2>&1
+        timeout 2 ip link set "$active_station" down >/dev/null 2>&1
+    fi
     stop_trace
     echo "KML_FAIL $1"
     poweroff -f
@@ -234,7 +238,11 @@ if [ -f /usb-check ]; then
     fi
 fi
 if [ ! -f /async-cycles ]; then check_paths; fi
-if [ -f /wifi.sh ]; then . /wifi.sh || fail wifi-lab; fi
+if [ -f /wifi.sh ]; then
+    . /wifi.sh || fail wifi-lab
+elif [ -f /station-profile ]; then
+    . /station.sh || fail wifi-station
+fi
 if [ ! -f /ethernet ] && read -r iface < /interface; then
     ip link set dev "$iface" up || fail link-up
     ip link show dev "$iface" || fail link-show

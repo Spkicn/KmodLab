@@ -5,9 +5,10 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import async_usb, firmware, parameters, wifi
+from . import async_usb, firmware, parameters, station, wifi
 from .diagnostics import FAULT
 from .releases import check_release
+from .station import Profile
 from .usb import Options
 
 
@@ -30,6 +31,9 @@ class Project:
     usb_ready: str = ""
     wifi_lab: bool = False
     wifi_fault: str = ""
+    station: Profile | None = None
+    throughput: bool = False
+    min_mbps: float | None = None
     params: tuple[tuple[str, str], ...] = ()
 
     @property
@@ -117,6 +121,7 @@ def load_order(target, dependencies):
 
 
 def validate_device(project, opts):
+    station.check(project, opts)
     if project.firmware_dir is not None and not project.firmware:
         raise ValueError("--firmware-dir needs a [firmware] table with pinned SHA-256 digests.")
     if opts.identity and not opts.virtual and project.firmware and project.firmware_dir is None:
@@ -162,14 +167,16 @@ def validate_log(log, version, project, modules):
         markers.append("KML_LINK_CYCLE " + project.interface)
     if project.wifi_lab:
         markers.extend(wifi.MARKERS)
+    if project.station:
+        markers.extend(wifi.USB_MARKERS)
     if project.kmemleak:
         markers.append("KML_KMEMLEAK_CLEAN")
     markers.append("KML_CHECKS_DONE")
     fault = FAULT.search(log)
     if fault:
         raise RuntimeError(f"Guest failure: {fault[0]}")
-    if project.wifi_lab:
-        wifi.validate(log, project.wifi_fault)
+    if project.wifi_lab or project.station:
+        wifi.validate(log, project.wifi_fault, bool(project.station), project.throughput, project.min_mbps)
     if project.usb.asynchronous:
         async_usb.validate(project.usb.model.batch, project.usb.sessions, log)
     if net:

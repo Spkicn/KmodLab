@@ -6,7 +6,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 
-from . import __version__, custom, debugger, diagnostics, model, parameters, scaffold, sdk, suite, usb, wifi
+from . import __version__, custom, debugger, diagnostics, model, parameters, scaffold, sdk, station, suite, usb, wifi
 from .project import Project, config_path, parse, validate_device
 from .releases import targets
 from .runner import run
@@ -25,10 +25,15 @@ def arguments():
         return sub.add_parser(name, help=desc, description=desc)
 
     command("doctor", "Check the host environment and cached SDK.")
+    def transfer_options(child):
+        child.add_argument("--throughput", action="store_true", help="Time a verified 1 MiB TCP download.")
+        child.add_argument("--min-mbps", type=float, help="Fail below this download rate with --throughput.")
+
     lab = command("wifi", "Run isolated Wi-Fi scan, association, DHCP and ping on two simulated radios.")
+    transfer_options(lab)
     lab.add_argument("-k", "--kernel", action="append", help="Select a guest kernel. Repeat for a matrix.")
-    lab.add_argument("--fault", choices=["no-dhcp"], default="",
-                     help="Disable the guest DHCP server to exercise an expected nonzero exit.")
+    lab.add_argument("--fault", choices=["no-dhcp", "short-download"], default="",
+                     help="Inject a guest failure and expect a nonzero exit.")
     lab.add_argument("--offline", action="store_true", help="Use only cached tools and kernels.")
     batch = command("suite", "Test virtual scenarios across one or more kernels.")
     batch.add_argument("path", help="Path to the suite TOML file.")
@@ -79,6 +84,9 @@ def arguments():
             child.add_argument("--model", action="store_true", help="Cache the QEMU usb-redir backend.")
             child.add_argument("--usb", action="store_true", help="Prepare the QEMU libusb backend.")
         if cmd == "test":
+            transfer_options(child)
+            child.add_argument("--wifi-profile", metavar="FILE",
+                               help="Use one local open test AP profile with a bound USB station.")
             child.add_argument("--param", action="append", default=[], metavar="NAME=VALUE",
                                help="Override a target module parameter and verify sysfs. Repeat for distinct names.")
             child.add_argument("--firmware-dir", metavar="DIR",
@@ -122,7 +130,9 @@ def main():
         else:
             print("The first build or test will prepare the SDK.")
     elif args.action == "wifi":
-        lab = Project(ROOT, wifi.MODULE, timeout=120, wifi_lab=True, wifi_fault=args.fault)
+        lab = Project(ROOT, wifi.MODULE, timeout=120, wifi_lab=True, wifi_fault=args.fault,
+                      throughput=args.throughput, min_mbps=args.min_mbps)
+        station.check(lab, lab.usb)
         run("wifi", lab, ROOT / "runs", targets(args.kernel, ()), args.offline)
     elif args.action == "suite":
         suite.execute(config_path(args.path, base), ROOT / "runs", args.kernel,
@@ -217,7 +227,9 @@ def main():
                 if not args.firmware_dir.strip():
                     raise ValueError("Supply a nonempty --firmware-dir path.")
                 project = replace(project, firmware_dir=config_path(args.firmware_dir, base, resolve=False))
-            project = replace(project, params=parameters.settings(dict(project.params), args.param))
+            profile = station.profile(config_path(args.wifi_profile, base)) if args.wifi_profile is not None else None
+            project = replace(project, params=parameters.settings(dict(project.params), args.param),
+                              station=profile, throughput=args.throughput, min_mbps=args.min_mbps)
             validate_device(project, opts)
             if project.firmware and project.firmware_dir is None:
                 print("Firmware skipped. Supply --firmware-dir DIR to include the pinned files.")

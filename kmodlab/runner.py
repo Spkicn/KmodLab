@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import async_usb, custom, debugger, diagnostics, ethernet, firmware, guest, parameters, sdk, usb, wifi
+from . import async_usb, custom, debugger, diagnostics, ethernet, firmware, guest, parameters, sdk, station, usb, wifi
 from .releases import is_custom
 from .report import matrix as report_html
 from .project import load_order, validate_log
@@ -79,8 +79,9 @@ def initramfs(project, ko, work, version, env, payloads=None):
         return [d for d in deps.strip().split(",") if d]
 
     order = load_order(project.module, unpack)
-    if project.wifi_lab:
-        wifi.install(root, project.wifi_fault)
+    if project.wifi_lab or project.station:
+        wifi.install(root, project.wifi_fault, physical=bool(project.station))
+        station.install(root, project)
     if project.kmemleak:
         (root / "scan-leaks").touch()
     if project.usb_trace:
@@ -164,6 +165,9 @@ def run_one(action, project, out, release, offline):
     if project.wifi_lab and (project.usb.identity or project.name != wifi.MODULE or
                              project.interface or project.params or project.firmware_dir is not None):
         raise ValueError("Wi-Fi lab runs only with the isolated simulated radios.")
+    station.check(project, project.usb)
+    if project.station and action != "test":
+        raise ValueError("A physical Wi-Fi profile requires a driver test.")
     if project.wifi_lab != (action == "wifi"):
         raise ValueError("Wi-Fi mode requires the built-in radio project.")
     if project.params and action == "test":
@@ -181,8 +185,9 @@ def run_one(action, project, out, release, offline):
         if project.usb.model and project.usb.model.network and (out / "serial.log").is_file():
             serial = diagnostics.read(out / "serial.log")
             status["ethernet"] = ethernet.evidence(project.usb.model.network, project.interface, serial)
-        if project.wifi_lab:
-            status["wifi"] = wifi.evidence(diagnostics.read(out / "serial.log"), project.wifi_fault)
+        if project.wifi_lab or project.station:
+            status["wifi"] = wifi.evidence(diagnostics.read(out / "serial.log"), project.wifi_fault,
+                                           bool(project.station), project.throughput, project.min_mbps)
         save_json(out / "status.json", status)
         if status["status"] in ("passed", "failed"):
             try:
@@ -211,11 +216,12 @@ def run_one(action, project, out, release, offline):
         status["kmemleak_requested"] = project.kmemleak
         if project.kmemleak and not status.get("instrumentation", {}).get("kmemleak"):
             raise RuntimeError("Selected kernel lacks CONFIG_DEBUG_KMEMLEAK. Run kernel-build first.")
-        if project.wifi_lab:
+        if project.wifi_lab or project.station:
             status["stage"] = "wifi-setup"
             save()
-            wifi.check_kernel(version)
+            wifi.check_kernel(version, physical=bool(project.station))
             wifi.setup(offline)
+        if project.wifi_lab:
             print(f"Simulating two Wi-Fi radios on Linux {version}", flush=True)
         else:
             status.update(stage="build")

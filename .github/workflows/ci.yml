@@ -15,6 +15,7 @@ jobs:
       - run: python3 -m unittest discover -s tests -v
       - run: sh -n kmodlab/init.sh
       - run: sh -n kmodlab/wifi.sh
+      - run: sh -n kmodlab/station.sh
   smoke:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -37,6 +38,13 @@ jobs:
           fi
           grep -Fx KML_WIFI_ASSOCIATED wifi-fault.log
           grep -Fx 'KML_FAIL wifi-dhcp' wifi-fault.log
+      - name: Verify Wi-Fi payload integrity in the simulated lab
+        run: |
+          python3 -m kmodlab wifi --offline --throughput
+          if python3 -m kmodlab wifi --offline --throughput --fault short-download > short.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx 'KML_FAIL wifi-length 1048575' short.log
       - name: Check a synthetic file with the kernel firmware loader
         run: python3 -m kmodlab test examples/firmware/kmodlab.toml --firmware-dir examples/firmware/files --offline
       - name: Verify the virtual USB driver before and after hotplug

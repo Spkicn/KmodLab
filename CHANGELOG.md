@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 beta
+
+- Add opt-in [USB Wi-Fi station tests](docs/station.md) with driver ownership checks and a local open-network profile. Share the scan, association, DHCP, echo and disconnect steps with the simulated lab.
+- Verify a 1 MiB TCP download with SHA-256, report elapsed time and rate, enforce an optional minimum and compare matched measurements.
+- Include a one-shot lab peer, a simulated short-transfer failure and a VS Code task. Hardware checks remain outside CI.
+
 ## 0.12.0 beta
 
 - Run an isolated [Wi-Fi lab](docs/wifi.md) in QEMU with two simulated radios, a guest access point and a separate station namespace.

@@ -168,20 +168,38 @@ def render(folder, status, data, rows):
     if wireless := status.get("wifi"):
         labels = ("Radio isolation", "Access point", "Scan", "Association", "DHCP lease",
                   "Three ICMP replies", "Disconnect")
+        physical = wireless["backend"] == "usb"
+        steps = ("OWNED", *STEPS[2:]) if physical else STEPS
+        if physical:
+            labels = ("USB driver ownership", *labels[2:])
         checks = []
-        for step, label in zip(STEPS, labels):
+        for step, label in zip(steps, labels):
             observed = step in wireless["completed"]
             if step == "PING":
                 observed = observed and sorted(wireless["reply_sequences"]) == [0, 1, 2]
             result = "Confirmed" if observed else "Unconfirmed"
             tone = "ok" if observed else "muted"
             checks.append(f'<li>{label} <span class="{tone}">{result}</span></li>')
-        body += "<section><h2>Simulated Wi-Fi</h2>"
-        body += "<p>Two mac80211_hwsim radios in separate guest network namespaces. No physical adapter.</p>"
+        if physical:
+            body += "<section><h2>USB Wi-Fi station</h2><p>Driver test with a local open AP profile.</p>"
+        else:
+            body += "<section><h2>Simulated Wi-Fi</h2>"
+            body += "<p>Two mac80211_hwsim radios in separate guest network namespaces. No physical adapter.</p>"
         body += facts([("Station", wireless["station"]), ("Access point", wireless["access_point"]),
                        ("ICMP replies", len(wireless["reply_sequences"])),
                        ("Injected fault", wireless["fault"] or "none")])
-        body += "<ol>" + "".join(checks) + "</ol></section>"
+        body += "<ol>" + "".join(checks) + "</ol>"
+        if "minimum_mbps" in wireless:
+            transfer = wireless.get("download", {})
+            rate = transfer.get("mbps")
+            minimum = wireless["minimum_mbps"]
+            body += "<h3>TCP download</h3>"
+            body += facts([("Verified bytes", transfer.get("bytes", 0)),
+                           ("Elapsed (ms)", transfer.get("milliseconds", "-")),
+                           ("Mbit/s", rate if rate is not None else "Unconfirmed"),
+                           ("Minimum (Mbit/s)", minimum if minimum is not None else "None")])
+            body += "<p>Includes connection setup and guest overhead. Small samples vary with host load.</p>"
+        body += "</section>"
     if lifecycle := status.get("usb", {}).get("lifecycle"):
         steps = "".join(f"<li>{e(step)}</li>" for step in lifecycle)
         body += f"<section><h2>Physical USB lifecycle</h2><ol>{steps}</ol></section>"
@@ -224,7 +242,7 @@ def render(folder, status, data, rows):
         body += f'<section><h2>Guest checkpoints</h2><ol>{items}</ol></section>'
     if status.get("sha256"):
         body += f'<footer>Module SHA-256 <code>{e(status["sha256"])}</code></footer>'
-    title = "Wi-Fi lab" if status.get("wifi") else status["module"] + ".ko"
+    title = "Wi-Fi lab" if status["action"] == "wifi" else status["module"] + ".ko"
     page(folder, title, status["status"],
          f"Linux {status.get('kernel', 'undetermined')}", body,
          kind="Wireless test" if status.get("wifi") else "Module " + status["action"])

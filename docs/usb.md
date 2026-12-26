@@ -114,6 +114,10 @@ python3 -m kmodlab test /path/to/kmodlab.toml --usb 1234:abcd
 
 KmodLab leaves an existing WSL attachment in place. To release a device you attached manually, use `usbipd detach --busid 1-3` with its actual Windows bus ID.
 
+## Test an open Wi-Fi network
+
+For a managed USB wireless interface, follow the [station guide](station.md). Provide an explicit local profile to exercise a selected test AP, DHCP, ping and optional TCP download.
+
 ## Transfer metadata
 
 Add `--usb-trace` to a USB test to collect up to 256 guest usbmon events without payloads. See the [trace fields and limitations](debugging.md#record-usb-transfer-metadata). The capture includes root hubs. Use `--require-bound` to test driver ownership independently of transfer activity.
