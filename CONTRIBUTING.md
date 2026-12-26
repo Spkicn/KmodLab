@@ -41,6 +41,8 @@ For USB or guest-supervision changes, run the virtual fixture as well.
 python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --replug --require-bound
 ```
 
+For [module parameter changes](docs/usage.md#verify-module-parameters), repeat the tablet test with `--param reject_probe=Y`. Verify that the guest reads back `Y` and reports the binding failure.
+
 For [USB model](docs/models.md) changes, run the recovery scenario with `--replug` and confirm both stalls were cleared. Run `mismatch.toml` and check the error identifies cycle 1, step 3 and byte 1. Use only synthetic test data.
 
 For [controller](docs/control.md) changes, test the generated `control` project with `--replug --usb-trace`. Check for 18 control requests, two bulk reads and final state `running`. The deliberate mismatch must fail at `wIndex` on step 2.

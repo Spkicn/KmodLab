@@ -67,6 +67,7 @@ KmodLab reads TOML and rejects unknown keys, so a misspelled setting cannot sile
 | `test.sysfs` | Empty list | Check that every listed path under `/sys/` exists after loading the module and before bringing up an interface. |
 | `test.interface` | Empty string | Bring this interface up and down with `ip link`. Read its flags after each operation to verify `IFF_UP`. |
 | `test.usb_ready` | Empty string | Require a path under `/dev/` or `/sys/` at each USB binding. With a USB device, use `--require-bound`. |
+| `[parameters]` | Absent | Provide [target module parameters](#verify-module-parameters) to check at load time. |
 | `[firmware]` | Absent | Map quoted guest filenames to SHA-256 digests. Supply the directory with [`test --firmware-dir DIR`](firmware.md). |
 | `test.timeout` | 90 | QEMU timeout in seconds, from 1 to 600. Downloads and compilation happen before the timer starts. |
 
@@ -84,11 +85,33 @@ sysfs = ["/sys/bus/usb/drivers/my_usb"]
 
 Replace the example names and device ID with values from your driver. The registered USB driver name may differ from the module name. A driver can register with the USB subsystem even when no matching device is attached. In that case the kernel does not call the driver's `probe` function for the device, so a wireless interface may never appear. Only enable checks that can succeed with the hardware available in the guest.
 
+## Verify module parameters
+
+Use the names reported by `modinfo`. Only the module under test receives these arguments. The [USB example](../examples/usb/kmodlab.toml) has one boolean setting.
+
+```toml
+[parameters]
+reject_probe = false
+```
+
+Run both commands from the KmodLab directory. The first checks binding and replug with the configured default. The second deliberately makes the driver reject the tablet. Expect `KML_PARAM_OK reject_probe=Y` followed by `KML_FAIL USB binding labusb`.
+
+```powershell
+.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug
+.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --param reject_probe=Y
+```
+
+- Repeat `--param NAME=VALUE` for distinct overrides. Each override takes precedence over the table. A suite uses its cases' project tables. A matrix applies the same settings on every kernel.
+- Use TOML booleans (converted to `Y` and `N`), integers or simple strings. For the CLI, supply the exact value sysfs prints, including case. Use decimal integers without leading zeros and `Y` or `N` for booleans. For arrays use a comma-separated string if the driver reads it back in that form.
+- Names use letters, digits and underscores, with a nonnumeric first character. Values accept ASCII letters, digits and `_.,:+/-`. Limits are 32 entries, 55 characters per name, 128 per value and 2048 bytes total including delimiters.
+- A build checks declared names. Each guest load, including an async reload, checks `/sys/module/<module>/parameters/<name>` before accepting the module. Hidden, write-only or normalized values that differ from the request fail verification. Drivers can still change runtime state later.
+- Use public test values only. Command lines, serial logs and reports can expose them. `status.json` records the requested values and `compare` highlights changed settings independently of test outcomes.
+
 ## How a test runs
 
 1. **Prepare the SDK.** KmodLab caches tools under `/var/tmp/kmodlab-<uid>/`. The SDK files `kernel.release` and `packages.txt` record the selected kernel and package checksums. Existing v0.1 SDKs work without migration. The first kernel lives alongside the shared tools. Additional kernels live under `kernels/<release>/` with separate release and package records.
 2. **Build the module.** KmodLab copies the driver directory into a temporary workspace and runs `make -C <headers> M=<source-copy> modules`. Kbuild must place the target `.ko` directly in that copy. Keep the source directory small and self-contained. References and symlinks to files outside the directory may break after copying.
-3. **Resolve dependencies.** KmodLab follows the hard dependencies reported by `modinfo -F depends` and collects matching `.ko` or `.ko.zst` files from the selected kernel. It loads each dependency once, before the modules that need it. Each run supports one out-of-tree target. Additional out-of-tree dependencies, soft dependencies and module parameters are outside the current scope. With `--firmware-dir`, the host verifies local files before setup and includes the verified bytes in the temporary guest image.
+3. **Resolve dependencies.** KmodLab follows the hard dependencies reported by `modinfo -F depends` and collects matching `.ko` or `.ko.zst` files from the selected kernel. It loads each dependency once, before the modules that need it. Each run supports one out-of-tree target. Additional out-of-tree dependencies and soft dependencies are outside the current scope. With `--firmware-dir`, the host verifies local files before setup and includes the verified bytes in the temporary guest image.
 4. **Run the guest.** The [guest init script](../kmodlab/init.sh) uses BusyBox to mount procfs and sysfs, load each module, and run the configured checks. When you request a USB device, the host attaches it after module loading and the guest checks it before the usual sysfs and network checks. The host verifies the kernel release and marker order, then scans the complete serial log for guest failures, panics, oopses, bugs, and kernel warnings.
 5. **Review the results.** The guest powers off and KmodLab releases the temporary build directory. Each run keeps its own artifacts under `runs/`. Remove old run directories when you no longer need them. Review logs for local paths and personal information before sharing them.
 

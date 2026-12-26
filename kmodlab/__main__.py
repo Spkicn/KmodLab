@@ -6,7 +6,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 
-from . import __version__, custom, debugger, diagnostics, model, scaffold, sdk, suite, usb
+from . import __version__, custom, debugger, diagnostics, model, parameters, scaffold, sdk, suite, usb
 from .project import config_path, parse, validate_device
 from .releases import targets
 from .runner import run
@@ -73,6 +73,8 @@ def arguments():
             child.add_argument("--model", action="store_true", help="Cache the QEMU usb-redir backend.")
             child.add_argument("--usb", action="store_true", help="Prepare the QEMU libusb backend.")
         if cmd == "test":
+            child.add_argument("--param", action="append", default=[], metavar="NAME=VALUE",
+                               help="Override a target module parameter and verify sysfs. Repeat for distinct names.")
             child.add_argument("--firmware-dir", metavar="DIR",
                                help="Inject only local files pinned in [firmware], checking SHA-256 twice.")
             debug = child.add_mutually_exclusive_group()
@@ -200,6 +202,7 @@ def main():
                 if not args.firmware_dir.strip():
                     raise ValueError("Supply a nonempty --firmware-dir path.")
                 project = replace(project, firmware_dir=config_path(args.firmware_dir, base, resolve=False))
+            project = replace(project, params=parameters.settings(dict(project.params), args.param))
             validate_device(project, opts)
             if project.firmware and project.firmware_dir is None:
                 print("Firmware skipped. Supply --firmware-dir DIR to include the pinned files.")

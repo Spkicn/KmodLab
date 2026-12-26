@@ -5,7 +5,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import async_usb, firmware
+from . import async_usb, firmware, parameters
 from .diagnostics import FAULT
 from .releases import check_release
 from .usb import Options
@@ -28,6 +28,7 @@ class Project:
     firmware: tuple[tuple[str, str], ...] = ()
     firmware_dir: Path | None = None
     usb_ready: str = ""
+    params: tuple[tuple[str, str], ...] = ()
 
     @property
     def module(self):
@@ -42,7 +43,7 @@ def parse(path):
     kernel = doc.get("kernel", {})
     if not all(isinstance(table, dict) for table in (mod, test, kernel)):
         raise ValueError("[module], [test] and [kernel] must be TOML tables.")
-    unknown = ((doc.keys() - {"module", "test", "kernel", "firmware"}) | (mod.keys() - {"name", "source"})
+    unknown = ((doc.keys() - {"module", "test", "kernel", "firmware", "parameters"}) | (mod.keys() - {"name", "source"})
                | (kernel.keys() - {"releases"})
                | (test.keys() - {"interface", "sysfs", "timeout", "alias_prefix", "usb_ready"}))
     if unknown:
@@ -81,7 +82,8 @@ def parse(path):
         raise ValueError("test.usb_ready must be a guest path under /dev/ or /sys/.")
     files = firmware.manifest(doc["firmware"]) if "firmware" in doc else ()
     return Project(source, name, tuple(checks), iface, alias, timeout,
-                   tuple(check_release(k) for k in releases), firmware=files, usb_ready=ready)
+                   tuple(check_release(k) for k in releases), firmware=files, usb_ready=ready,
+                   params=parameters.settings(doc.get("parameters", {})))
 
 
 def config_path(value, base=Path("."), *, resolve=True):
@@ -134,13 +136,19 @@ def validate_log(log, version, project, modules):
         markers.extend(f"KML_FIRMWARE_OK {name}" for name, _ in project.firmware)
     if project.kmemleak:
         markers.append("KML_KMEMLEAK_READY")
-    markers.extend(f"KML_LOADED {m}" for m in modules)
+    checks = [f"KML_PARAM_OK {name}={value}" for name, value in project.params]
+    for module in modules:
+        if module == project.module:
+            markers.extend(checks)
+        markers.append(f"KML_LOADED {module}")
     net = project.usb.model and project.usb.model.network
     for marker in project.usb.markers():
         if project.usb.asynchronous and marker == "KML_USB_REMOVE":
             markers.extend(f"KML_EXISTS {p}" for p in project.sysfs)
         if net and marker == "KML_USB_ABSENT":
             markers.append(f"KML_NET_REMOVED {project.interface}")
+        if marker.startswith("KML_ASYNC_NEXT "):
+            markers.extend(checks)
         markers.append(marker)
         if project.usb_ready and marker == "KML_USB_BOUND":
             markers.append(f"KML_USB_READY_PATH {project.usb_ready}")

@@ -85,6 +85,6 @@ Replace the sample directories with the paths printed by two completed runs.
 .\kmodlab.cmd analyze runs/suite-AFTER
 ```
 
-Comparison reads saved summaries for suites, kernel matrices or individual tests and builds. It matches case name (when present), module, action and exact kernel release. Keep case names stable. A new kernel appears as an added target. Removing the previous one produces a missing target. Each matched pair is marked `regressed`, `fixed` or `unchanged` based on pass/fail status. Model and module digest differences are shown separately. Build paths and debug data can change binary digests.
+Comparison reads saved summaries for suites, kernel matrices or individual tests and builds. It matches case name (when present), module, action and exact kernel release. Keep case names stable. A new kernel appears as an added target. Removing the previous one produces a missing target. Each matched pair is marked `regressed`, `fixed` or `unchanged` based on pass/fail status. Changed module parameters, verified firmware, model digests and module digests appear separately. Build paths and debug data can change binary digests.
 
 The current directory of results receives `comparison.json` and `comparison.html`. Repeating a comparison replaces those two files. The original `report.html` is preserved. Any current failure or missing target causes a nonzero exit code, including a failure present in both runs. Interrupted results are rejected. Use `analyze` to regenerate the suite and child reports from their saved evidence without rebooting a guest.

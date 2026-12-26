@@ -36,8 +36,31 @@ if [ -f /scan-leaks ]; then
     echo clear > "$leak" || fail kmemleak-clear
     echo KML_KMEMLEAK_READY
 fi
+load_module() {
+    local target entry name actual
+    target="$1"
+    shift
+    if [ "$target" != "$parameter_target" ]; then
+        insmod "/$target.ko" || fail "$target"
+        return
+    fi
+    while read -r entry; do
+        set -- "$@" "$entry"
+    done < /parameters
+    insmod "/$target.ko" "$@" || fail "$target"
+    for entry in "$@"; do
+        name=${entry%%=*}
+        actual=$(cat "/sys/module/$target/parameters/$name") || fail "parameter unreadable $name"
+        [ "$name=$actual" = "$entry" ] || fail "parameter mismatch $name"
+        echo "KML_PARAM_OK $entry"
+    done
+}
+parameter_target=
+if [ -f /parameter-target ]; then
+    read -r parameter_target < /parameter-target || fail parameter-config
+fi
 while read -r mod; do
-    insmod "/$mod.ko" || fail "$mod"
+    load_module "$mod"
     grep "^$mod " /proc/modules || fail "$mod"
     echo "KML_LOADED $mod"
 done < /load-order
@@ -155,7 +178,7 @@ async_cycles() {
     cycle=1
     while [ "$cycle" -le "$total" ]; do
         if [ "$cycle" -gt 1 ]; then
-            insmod "/$module.ko" || fail async-reload
+            load_module "$module"
             grep -q "^$module " /proc/modules || fail async-module
             echo "KML_ASYNC_NEXT $cycle"
         fi
@@ -188,6 +211,11 @@ async_cycles() {
 if [ -f /usb-check ]; then
     read -r vidpid module require_bound replug < /usb-check || fail usb-config
     echo KML_USB_READY
+    if [ -f /wait-hotplug ]; then
+        # Start the enumeration timer only after the host completes device_add.
+        read -r response || fail hotplug-input
+        [ "$response" = plugged ] || fail hotplug-response
+    fi
     if [ -f /async-cycles ]; then async_cycles; else wait_for_usb; fi
     if [ "$replug" = 1 ] && [ ! -f /async-cycles ]; then
         echo KML_USB_REMOVE

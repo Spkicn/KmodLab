@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.10.0 (unreleased beta)
+## 0.11.0 beta
+
+- Configure target parameters in TOML or override them per run. Check declared names and verify guest sysfs values at every load. Compare requested settings across runs.
+- Defer hardware attachment until guest initialization succeeds. Wait for QEMU hotplug before starting guest enumeration for physical devices and tablets.
+- Verify Windows detachment, preserve the original failure when cleanup also fails and record recovery checkpoints in JSON and HTML. Leave ambiguous attachments untouched.
+- Exercise successful hotplug and deliberate probe rejection with the virtual tablet.
+
+### Firmware and USB preflight (0.10 development cycle)
 
 - Pin local firmware by name and SHA-256. Verify the files on the host and in the guest, show evidence in reports and compare verified file sets. Exercise the kernel firmware loader with a synthetic fixture.
 - Check a physical USB target with `usb --check` before sharing or attachment. Block passthrough for active network adapters and show Windows USB filter warnings during preflight.

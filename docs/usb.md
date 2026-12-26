@@ -73,7 +73,20 @@ For a first enumeration test, generate a registration-only module in a new direc
 .\kmodlab.cmd test ..\usb-smoke\kmodlab.toml --usb 1234:abcd --windows-bus 1-3 --offline
 ```
 
-The runner prepares the image before taking the device. It checks that the requested Windows bus matches the ID, rejects an existing attachment, and waits for a unique writable Linux USB node. QEMU receives that device after the guest loads the test module. KmodLab requests detachment when the run finishes, including ordinary error and interrupt paths. Check the inventory afterwards.
+The runner waits for the guest to verify firmware, load modules and check [parameter readback](usage.md#verify-module-parameters) before requesting the Windows device. It checks that the requested Windows bus matches the ID, rejects an existing attachment, and waits for a unique writable Linux USB node. QEMU receives that device after the guest loads the test module. After QEMU stops, KmodLab requests detachment for a confirmed Windows attachment and checks the result. Review the inventory afterwards.
+
+### Interpret Windows cleanup results
+
+The run report and `usb.lifecycle` in `status.json` show the last confirmed steps. Only one detach command is attempted. The runner polls the resulting state and checks the bus, VID:PID and sharing identity. Do not let other clients take over the same shared device during a run.
+
+| Last step | Meaning and action |
+| --- | --- |
+| `detach-verified` or `already-detached` | usbipd shows no current attachment for the original share. Check that the Windows driver reclaimed the device. |
+| `attach-unconfirmed` | The attach command failed or was interrupted. Review `usbipd list`. KmodLab cannot establish ownership and leaves the attachment alone. |
+| `cleanup-unconfirmed` | Cleanup failed, the device changed or the host could not confirm the result. Review `usbipd list` and confirm the owner before any manual recovery. |
+| `existing-linux-device` or `qemu-added` without a Windows attach request | An existing Linux device or WSL attachment stays under its original management. |
+
+A forced process exit can leave a partial log. Confirm ownership and follow the recovery instructions below before retrying. The guest enumeration timer starts after initial QEMU hotplug for tablets and physical devices. The overall timeout includes Windows host operations. Allow extra time for slow Windows queries.
 
 For an actual driver, replace the TOML path with your project's configuration and add `--require-bound` to check its USB interface binding. If your project declares [local firmware](firmware.md), supply `--firmware-dir DIR`. Set `test.usb_ready` to wait for a driver-specific node after binding. Use a single kernel, for example `-k 7.0.0-48-generic`. Physical tests reject `--all-cached` and multi-kernel selections.
 

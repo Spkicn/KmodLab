@@ -164,6 +164,13 @@ def render(folder, status, data, rows):
     body = facts([("Stage", status["stage"]), ("Modules", len(status.get("modules", []))),
                   ("Breakpoints hit", len(data["breakpoints"])), ("USB events", len(rows))])
     body += findings(status, data)
+    if lifecycle := status.get("usb", {}).get("lifecycle"):
+        steps = "".join(f"<li>{e(step)}</li>" for step in lifecycle)
+        body += f"<section><h2>Physical USB lifecycle</h2><ol>{steps}</ol></section>"
+    if params := status.get("parameters"):
+        body += "<section><h2>Requested module parameters</h2>"
+        body += "<p>Each KML_PARAM_OK checkpoint confirms a guest sysfs readback.</p>"
+        body += "<pre>" + e("\n".join(f"{key}={value}" for key, value in params.items())) + "</pre></section>"
     if files := status.get("firmware"):
         events = set(data["events"])
         entries = []

@@ -3,6 +3,10 @@
 #include <linux/module.h>
 #include <linux/usb.h>
 
+static bool reject_probe;
+module_param(reject_probe, bool, 0444);
+MODULE_PARM_DESC(reject_probe, "Reject the emulated tablet to test binding failures");
+
 static const struct usb_device_id labusb_ids[] = {
 	{ USB_DEVICE(0x0627, 0x0001) },
 	{ }
@@ -12,6 +16,8 @@ MODULE_DEVICE_TABLE(usb, labusb_ids);
 static int labusb_probe(struct usb_interface *intf,
 			const struct usb_device_id *id)
 {
+	if (reject_probe)
+		return -ENODEV;
 	dev_info(&intf->dev, "labusb probe\n");
 	return 0;
 }

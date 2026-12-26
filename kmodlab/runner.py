@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import async_usb, custom, debugger, diagnostics, ethernet, firmware, guest, sdk, usb
+from . import async_usb, custom, debugger, diagnostics, ethernet, firmware, guest, parameters, sdk, usb
 from .releases import is_custom
 from .report import matrix as report_html
 from .project import load_order, validate_log
@@ -33,6 +33,7 @@ def build(project, work, out, version, env):
         raise RuntimeError(f"Kbuild did not produce {ko.name}. Check module.name and obj-m.")
     info = subprocess.check_output(["modinfo", ko], text=True, env=env)
     (out / "modinfo.txt").write_text(info)
+    parameters.check_names(project.params, info)
     fields = [s.partition(":") for s in info.splitlines()]
     meta = {k: v.strip() for k, _, v in fields}
     if meta.get("name") != project.module or not meta.get("vermagic", "").startswith(version + " "):
@@ -89,6 +90,9 @@ def initramfs(project, ko, work, version, env, payloads=None):
         (root / "trace-usb").touch()
     if project.break_at or project.wait_gdb:
         write_lines(root / "debug-module", [project.module])
+    if project.params:
+        write_lines(root / "parameter-target", [project.module])
+        write_lines(root / "parameters", [f"{key}={value}" for key, value in project.params])
     write_lines(root / "load-order", order)
     write_lines(root / "checks", project.sysfs)
     write_lines(root / "interface", [project.interface] if project.interface else [])
@@ -110,6 +114,8 @@ def initramfs(project, ko, work, version, env, payloads=None):
         plan = net.plan.replace("C", "E")
         write_lines(root / "ethernet", [f"{project.interface} {net.mac} {net.mtu} {net.size} {plan}"])
     if opts.identity:
+        if not opts.model:
+            (root / "wait-hotplug").touch()
         if project.usb_ready:
             write_lines(root / "usb-ready-path", [project.usb_ready])
         write_lines(root / "usb-check", [f"{opts.identity} {project.module} "
@@ -121,7 +127,7 @@ def initramfs(project, ko, work, version, env, payloads=None):
     return order
 
 
-def boot(project, work, out, version, env, order, device, debug=None):
+def boot(project, work, out, version, env, order, debug=None, record=None):
     cmd = ["qemu-system-x86_64", "-accel", "tcg", "-cpu", "max", "-m", "1536" if is_custom(version) else "768", "-smp", "2",
            "-nodefaults", "-no-reboot", "-display", "none", "-nic", "none", "-monitor", "none",
            "-serial", "stdio", "-L", sdk.SDK / "usr/share/qemu",
@@ -130,7 +136,7 @@ def boot(project, work, out, version, env, order, device, debug=None):
            "-append", "console=ttyS0 panic=1 oops=panic" + (" kmemleak=on" if project.kmemleak else "")]
     log = out / "serial.log"
     try:
-        guest.supervise(cmd, env, work, log, project.timeout, project.usb, device, debug)
+        guest.supervise(cmd, env, work, log, project.timeout, project.usb, debug=debug, record=record)
         if debug:
             debug.finish()
     finally:
@@ -153,6 +159,8 @@ def run_one(action, project, out, release, offline):
     out.mkdir(exist_ok=True)
     status = {"action": action, "module": project.name, "status": "running", "stage": "setup"}
 
+    if project.params and action == "test":
+        status["parameters"] = dict(project.params)
     if release is not None:
         status["kernel"] = release
 
@@ -223,14 +231,20 @@ def run_one(action, project, out, release, offline):
                     status["stage"] = "debugger"
                     save()
                     debug = debugger.Session(project, work, out, offline)
-                with usb.attachment(opts) as device:
-                    status["stage"] = "boot"
+
+                def record(step):
+                    status["usb"]["lifecycle"].append(step)
                     save()
-                    events = boot(project, work, out, version, env, order, device, debug)
-                    if project.break_at:
-                        status["breakpoint"] = project.break_at
-                    if opts.identity:
-                        status["usb"]["events"] = events
+
+                if opts.identity and not opts.virtual:
+                    status["usb"]["lifecycle"] = []
+                status["stage"] = "boot"
+                save()
+                events = boot(project, work, out, version, env, order, debug, record)
+                if project.break_at:
+                    status["breakpoint"] = project.break_at
+                if opts.identity:
+                    status["usb"]["events"] = events
     except (Exception, KeyboardInterrupt) as exc:
         status.update(status="failed", error=str(exc) or "Run interrupted.")
         save()

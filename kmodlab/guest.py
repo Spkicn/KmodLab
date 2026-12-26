@@ -49,7 +49,7 @@ class Monitor:
             self.receive()
 
 
-def supervise(cmd, env, work, log, timeout, options, device, debug=None):
+def supervise(cmd, env, work, log, timeout, options, device=None, debug=None, record=None):
     endpoint = work / "monitor.sock"
     if options.identity:
         cmd += ["-device", "qemu-xhci,id=xhci",
@@ -68,7 +68,8 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
             backend = redir.Backend(options.model, work, log.parent)
             stack.callback(backend.close)
             cmd += ["-chardev", f"socket,id=model,path={backend.path}"]
-        proc = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE if debug else subprocess.DEVNULL,
+        wait_hotplug = bool(options.identity and not options.model)
+        proc = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE if debug or wait_hotplug else subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         pending = b""
         try:
@@ -110,10 +111,21 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                         sock.connect(str(endpoint))
                         monitor = Monitor(sock)
                         if not options.virtual:
+                            # Enter after guest init, exit after the QEMU process has stopped.
+                            device = stack.enter_context(usb.attachment(options, record))
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise RuntimeError("Guest timed out during USB attachment.")
+                            sock.settimeout(min(5, remaining))
                             if usb.wait_device(options.identity, 0) != device:
-                                raise RuntimeError("USB device changed while the guest was booting.")
+                                raise RuntimeError("USB device changed before QEMU hotplug.")
                             usb.require_idle(device)
                         monitor.command("device_add", **usb.qemu_device(options, device))
+                        if wait_hotplug:
+                            proc.stdin.write(b"plugged\n")
+                            proc.stdin.flush()
+                        if not options.virtual and record:
+                            record("qemu-added")
                         state = "connected"
                     elif options.asynchronous and line.startswith("KML_ASYNC_NEXT ") and state == "removed":
                         if backend.replay.cycle >= options.sessions:
@@ -144,10 +156,9 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                         state = "reconnected"
             if backend and not proc.returncode:
                 # Report the first guest failure before checking for missing follow-up requests.
-                if options.model.network:
-                    fault = FAULT.search(log.read_text(errors="replace"))
-                    if fault:
-                        raise RuntimeError(f"Guest failure: {fault[0]}")
+                fault = FAULT.search(log.read_text(errors="replace"))
+                if fault:
+                    raise RuntimeError(f"Guest failure: {fault[0]}")
                 backend.replay.complete()
                 if backend.batch and backend.batch.phase != "removed":
                     raise RuntimeError("Async USB device did not disconnect.")

@@ -283,7 +283,7 @@ def wait_device(identity, wait=10):
 
 
 @contextmanager
-def attachment(opts):
+def attachment(opts, record=None):
     if not opts.identity or opts.virtual:
         yield None
         return
@@ -292,15 +292,20 @@ def attachment(opts):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("Another physical USB test is running for this user.") from None
-        with physical(opts) as device:
+        with physical(opts, record) as device:
             yield device
 
 
 @contextmanager
-def physical(opts):
+def physical(opts, record=None):
+    def note(step):
+        if record:
+            record(step)
+
     if not opts.busid:
         device = wait_device(opts.identity, 0)
         require_idle(device)
+        note("existing-linux-device")
         yield device
         return
     exe = usbipd()
@@ -311,31 +316,56 @@ def physical(opts):
         raise RuntimeError("A matching device is already visible in Linux.")
     if windows_network_active(opts.identity):
         raise RuntimeError("A matching Windows network adapter is up. Choose an idle test device.")
+    note("attach-requested")
     print(f"Attaching Windows bus {opts.busid} to WSL.", flush=True)
     try:
         subprocess.run([exe, "attach", "--wsl", "--busid", opts.busid], check=True, timeout=40)
-    except (subprocess.TimeoutExpired, KeyboardInterrupt):
-        detach_owned(exe, opts, share)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt, subprocess.CalledProcessError):
+        # An incomplete attach does not establish ownership of a concurrent client's device.
+        note("attach-unconfirmed")
+        print("USB attachment unconfirmed. Check 'usbipd list' before retrying.", flush=True)
         raise
+    failure = None
     try:
+        note("attached")
         device = wait_device(opts.identity)
         require_idle(device)
+        note("linux-ready")
         yield device
+    except BaseException as exc:
+        failure = exc
+        raise
     finally:
-        detach_owned(exe, opts, share)
+        try:
+            outcome = detach_owned(exe, opts, share)
+        except RuntimeError as cleanup:
+            note("cleanup-unconfirmed")
+            if failure is not None:
+                raise RuntimeError(f"{failure or type(failure).__name__}. {cleanup}") from cleanup
+            raise
+        note(outcome)
 
 
 def detach_owned(exe, opts, share):
+    def state():
+        row = next((r for r in windows_devices(exe, internal=True) if r["busid"] == opts.busid), None)
+        if not row or row["identity"] != opts.identity or row["share"] != share:
+            raise RuntimeError("USB device or sharing identity changed.")
+        return row["attached"]
+
     try:
-        for row in windows_devices(exe, internal=True):
-            if (row["busid"] == opts.busid and row["identity"] == opts.identity
-                    and row["share"] == share and row["attached"]):
-                subprocess.run([exe, "detach", "--busid", opts.busid], check=True, timeout=20)
-                print(f"Detached Windows bus {opts.busid}.", flush=True)
-                return
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"USB cleanup failed. Check 'usbipd list' and detach bus {opts.busid} "
-                           "if still attached.") from exc
+        if not state():
+            return "already-detached"
+        subprocess.run([exe, "detach", "--busid", opts.busid], check=True, timeout=20)
+        for attempt in range(5):
+            if attempt:
+                time.sleep(0.25)
+            if not state():
+                print(f"Verified detachment of Windows bus {opts.busid}.", flush=True)
+                return "detach-verified"
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("USB cleanup unconfirmed. Check device identity with 'usbipd list'.") from exc
+    raise RuntimeError("USB still attached after detach. Check 'usbipd list' before retrying.")
 
 
 def qemu_device(opts, device):

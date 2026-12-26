@@ -1,6 +1,6 @@
 # <img src="docs/assets/mark.svg" width="36" height="36" alt=""> KmodLab
 
-[![Version 0.10.0 beta](docs/assets/version.svg)](CHANGELOG.md)
+[![Version 0.11.0 beta](docs/assets/version.svg)](CHANGELOG.md)
 [![License GPL-2.0-only](docs/assets/license.svg)](LICENSE)
 
 Build and debug Linux kernel modules on Windows with WSL2 or on Ubuntu. KmodLab compiles your driver against a selected kernel, boots that kernel in a disposable QEMU guest and saves the results locally.
@@ -156,6 +156,14 @@ Pass the configuration file to the launcher.
 
 This checks that the module builds and loads. Add sysfs or interface checks if the driver exposes those resources without physical hardware. See the [configuration and troubleshooting guide](docs/usage.md) for details.
 
+## Verify module settings
+
+Set [module parameters](docs/usage.md#verify-module-parameters) in TOML or override them per test. The guest checks the actual values in sysfs before USB hotplug. Try the emulated tablet with the following command.
+
+```powershell
+.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --param reject_probe=N
+```
+
 ## Check local firmware and USB readiness
 
 Run the [firmware loader example](docs/firmware.md) without hardware. The guest verifies a synthetic file and a real module reads it through `request_firmware()`.
@@ -184,7 +192,7 @@ For physical devices, use the [read-only USB check](docs/usb.md#physical-devices
 | `use RELEASE` | Sets the default guest kernel for the current Linux user. |
 | `setup [--model] [--usb] [--gdb]` | Prepares the SDK and optional virtual USB, physical USB or GDB dependencies. |
 | `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
-| `test [config] [--firmware-dir DIR] [--kmemleak]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
+| `test [config] [--param NAME=VALUE] [--firmware-dir DIR] [--kmemleak]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 
 Both `build` and `test` default to [the sample configuration](examples/vnet/kmodlab.toml). Run any command with `--help` for its usage.
 

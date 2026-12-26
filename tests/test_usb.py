@@ -104,7 +104,7 @@ class AttachmentTests(unittest.TestCase):
         self.linux_active = self.enterContext(patch.object(usb, "linux_network_active", return_value=False))
         self.wait = self.enterContext(patch.object(usb, "wait_device"))
         self.states = self.enterContext(patch.object(usb, "windows_devices"))
-        self.states.side_effect = [[self.row], [dict(self.row, attached=True)]]
+        self.states.side_effect = [[self.row], [dict(self.row, attached=True)], [self.row]]
         self.call = self.enterContext(patch.object(subprocess, "run"))
 
     def commands(self):
@@ -171,9 +171,34 @@ class AttachmentTests(unittest.TestCase):
 
     def test_do_not_detach_replacement(self):
         self.states.side_effect = [[self.row], [dict(self.row, attached=True, share="other")]]
-        with usb.physical(self.opts):
+        with self.assertRaisesRegex(RuntimeError, "cleanup unconfirmed"), usb.physical(self.opts):
             pass
         self.assertEqual(self.commands(), ["attach"])
+
+    def test_timeout_without_proven_ownership_never_detaches(self):
+        self.call.side_effect = subprocess.TimeoutExpired("attach", 40)
+        steps = []
+        with self.assertRaises(subprocess.TimeoutExpired), usb.physical(self.opts, steps.append):
+            self.fail("Attach unexpectedly succeeded")
+        self.assertEqual(steps, ["attach-requested", "attach-unconfirmed"])
+        self.assertEqual(self.commands(), ["attach"])
+
+    def test_release_requires_confirmation_and_preserves_primary_failure(self):
+        steps = []
+        self.states.side_effect = [[self.row]] + [[dict(self.row, attached=True)]] * 6
+        with patch.object(usb.time, "sleep"), self.assertRaisesRegex(RuntimeError, "probe error.*still attached"):
+            with usb.physical(self.opts, steps.append):
+                raise RuntimeError("probe error")
+        self.assertEqual(steps[-1], "cleanup-unconfirmed")
+        self.assertEqual(self.commands(), ["attach", "detach"])
+
+    def test_delayed_release_only_detaches_once(self):
+        self.states.side_effect = [[self.row]] + [[dict(self.row, attached=True)]] * 2 + [[self.row]]
+        steps = []
+        with patch.object(usb.time, "sleep"), usb.physical(self.opts, steps.append):
+            pass
+        self.assertEqual(steps, ["attach-requested", "attached", "linux-ready", "detach-verified"])
+        self.assertEqual(self.commands(), ["attach", "detach"])
 
     def test_existing_linux_device_is_left_alone(self):
         with usb.physical(usb.Options("1234:abcd")):
