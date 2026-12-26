@@ -4,6 +4,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
+from .ethernet import COUNTERS
 from .releases import check_release
 
 
@@ -51,6 +52,26 @@ def transfers(rows):
     <th>Bytes</th></tr></thead><tbody>{records}</tbody></table></div></details></section>"""
 
 
+def ethernet(data):
+    labels = ("TX", "RX", "TX bytes", "RX bytes", "RX drop", "RX err", "TX drop", "TX err")
+
+    def row(label, counts):
+        cells = "".join(f"<td>{e(counts.get(field, '-'))}</td>" for field in COUNTERS)
+        return f"<tr><td>{e(label)}</td>{cells}</tr>"
+
+    rows = row("Expected", data["expected"])
+    for session in data["sessions"]:
+        rows += row(f"Cycle {session['cycle']}", session.get("counters", {}))
+    header = "".join(f"<th>{label}</th>" for label in labels)
+    faults = [f"{kind} #{seq}" for kind, frames in data["faults"].items() for seq in frames]
+    injection = e(", ".join(faults)) if faults else "none"
+    return f"""<section><h2>USB Ethernet &nbsp; / &nbsp; {e(data['interface'])}</h2>
+    <p>{e(data['mac'])} &nbsp; / &nbsp; MTU {e(data['mtu'])} &nbsp; / &nbsp;
+    {e(data['frame_size'])} bytes per frame</p><p>Injected faults &nbsp; {injection}</p>
+    <div class="scroll"><table><thead><tr><th>Session</th>{header}</tr></thead>
+    <tbody>{rows}</tbody></table></div></section>"""
+
+
 def protocol(data):
     cleared = {(r["cycle"], r.get("stall_step", r["after_step"])) for r in data.get("clear_halt", [])}
     rows = []
@@ -96,6 +117,8 @@ def render(folder, status, data, rows):
         issues = "".join(f'<li>{source} line {i["line"]} &nbsp; {e(i["message"])}</li>' for i in data["issues"])
         body += f'<section class="failure"><h2>Failure details</h2><code>{e(status.get("error",""))}</code>'
         body += f"<ul>{issues}</ul></section>"
+    if status.get("ethernet"):
+        body += ethernet(status["ethernet"])
     if status.get("protocol"):
         body += protocol(status["protocol"])
     if data["frames"]:

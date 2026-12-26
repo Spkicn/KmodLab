@@ -1,0 +1,12 @@
+[device]
+name = "USB Ethernet loss and runt"
+id = "f055:0007"
+endpoints = [0x01, 0x82]
+
+[ethernet]
+mac = "02:00:00:00:00:01"
+mtu = 1400
+frame_size = 128
+frames = 5
+drop = [2]
+runt = [4]

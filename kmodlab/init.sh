@@ -62,6 +62,35 @@ bound() {
     done
     return 1
 }
+test_ethernet() {
+    read -r iface mac mtu size plan < /ethernet || fail ethernet-config
+    nic="/sys/class/net/$iface"
+    [ "$(readlink -f "$nic/device/driver/module")" = "/sys/module/$module" ] || fail net-owner
+    [ "$(cat "$nic/address")" = "$mac" ] || fail "MAC mismatch $iface"
+    if [ -f "/proc/sys/net/ipv6/conf/$iface/disable_ipv6" ]; then
+        echo 1 > "/proc/sys/net/ipv6/conf/$iface/disable_ipv6" || fail ipv6
+    fi
+    ip link set dev "$iface" mtu "$mtu" || fail mtu-set
+    [ "$(cat "$nic/mtu")" = "$mtu" ] || fail mtu-check
+    ip link set dev "$iface" up || fail net-up
+    flags=$(cat "$nic/flags") || fail flags
+    [ "$((flags & 1))" = 1 ] && [ "$(cat "$nic/carrier")" = 1 ] || fail net-carrier
+    echo "KML_NET_UP $iface $mac $mtu"
+    insmod /kmlcheck.ko iface="$iface" size="$size" plan="$plan" || fail ethernet-load
+    result=$(cat /sys/module/kmlcheck/parameters/result) || fail ethernet-result
+    rmmod kmlcheck || fail ethernet-unload
+    ip link set dev "$iface" down || fail net-down
+    flags=$(cat "$nic/flags") || fail flags
+    [ "$((flags & 1))" = 0 ] || fail IFF_DOWN
+    counts=
+    for key in tx_packets rx_packets tx_bytes rx_bytes rx_dropped rx_errors tx_dropped tx_errors; do
+        value=$(cat "$nic/statistics/$key") || fail "$key"
+        counts="$counts $value"
+    done
+    echo "KML_NET_STATS$counts"
+    echo "KML_LINK_CYCLE $iface"
+    [ "$result" = 0 ] || fail "ethernet-check $result"
+}
 wait_for_usb() {
     tries=0
     while ! find_usb; do
@@ -78,6 +107,7 @@ wait_for_usb() {
             usleep 100000
         done
         echo KML_USB_BOUND
+        if [ -f /ethernet ]; then test_ethernet; fi
     fi
 }
 if [ -f /usb-check ]; then
@@ -92,6 +122,10 @@ if [ -f /usb-check ]; then
             [ "$tries" -lt 100 ] || fail usb-disconnect
             usleep 100000
         done
+        if [ -f /ethernet ]; then
+            [ ! -e "$nic" ] || fail "interface still registered $iface"
+            echo "KML_NET_REMOVED $iface"
+        fi
         echo KML_USB_ABSENT
         wait_for_usb
     fi
@@ -100,7 +134,7 @@ while read -r path; do
     test -e "$path" || fail "$path"
     echo "KML_EXISTS $path"
 done < /checks
-if read -r iface < /interface; then
+if [ ! -f /ethernet ] && read -r iface < /interface; then
     ip link set dev "$iface" up || fail link-up
     ip link show dev "$iface" || fail link-show
     flags=$(cat "/sys/class/net/$iface/flags") || fail flags

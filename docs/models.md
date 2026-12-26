@@ -1,6 +1,6 @@
 # Model a USB bulk device
 
-For vendor requests, dynamic register values and branching scenarios, see [control requests and state machines](control.md). Both modes use the same backend.
+For Ethernet frames, MAC and MTU checks, see [USB Ethernet](ethernet.md). For vendor requests, dynamic register values and branching scenarios, see [control requests and state machines](control.md). Both modes use the same backend.
 
 A model describes a virtual USB device and the ordered bulk transfers a Linux driver should perform. The [example driver](../examples/protocol/labproto.c) uses a synthetic protocol and ID.
 

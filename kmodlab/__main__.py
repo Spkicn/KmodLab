@@ -103,6 +103,10 @@ def main():
             return f"{len(items)} {noun}{'' if len(items) == 1 else 's'}"
 
         mode = count(spec.steps, "step")
+        if spec.network:
+            print(f"{spec.name} ({spec.identity}): Ethernet, {count(spec.network.plan, 'frame')}, "
+                  f"{spec.network.size} bytes, MTU {spec.network.mtu}")
+            return
         if spec.initial:
             mode = f"{count(spec.steps, 'rule')}, {spec.initial} -> {spec.final}"
         print(f"{spec.name} ({spec.identity}): {count(spec.endpoints, 'endpoint')}, {mode}, "
@@ -117,7 +121,7 @@ def main():
     elif args.action == "init":
         path = scaffold.create(config_path(args.directory, base), args.template, args.name)
         print(f"Created {args.template} project: {path.parent}")
-        suffix = f' --model "{path.parent / "device.toml"}"' if args.template in ("protocol", "control") else ""
+        suffix = f' --model "{path.parent / "device.toml"}"' if args.template in ("protocol", "control", "usbnet") else ""
         if "KMODLAB_CALLER" in os.environ:
             config = subprocess.check_output(["wslpath", "-w", path], text=True).strip()
             if suffix:
@@ -152,6 +156,11 @@ def main():
                                model.load(config_path(args.model, base)) if args.model else None)
             if opts.identity and not opts.virtual and (len(releases) != 1 or args.all_cached):
                 raise ValueError("Select one kernel for physical USB tests. Use -k to override a matrix.")
+            if opts.model and opts.model.network:
+                if not project.interface or project.interface in (".", "..", "lo"):
+                    raise ValueError("An Ethernet model requires test.interface for the USB network device.")
+                if project.module == "kmlcheck":
+                    raise ValueError("Module name kmlcheck is reserved for Ethernet tests.")
             debugger.validate(args.break_at, args.wait_gdb, len(releases))
             if args.usb_trace and not opts.identity:
                 raise ValueError("--usb-trace requires --model, --usb-tablet or --usb VID:PID.")

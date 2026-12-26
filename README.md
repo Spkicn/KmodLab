@@ -4,7 +4,7 @@ Build an out-of-tree Linux kernel module on Windows with WSL2, then load it in a
 
 The [sample Ethernet driver](examples/vnet/) creates a virtual interface called `lab0`. KmodLab checks that the interface exists, brings it up, and brings it back down. You can run the example on one computer without a physical adapter, vendor firmware, or a remote server.
 
-**Version 0.6.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
+**Version 0.7.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
 
 ## Run the example
 
@@ -66,6 +66,17 @@ KmodLab loads the module in QEMU, maps its live sections, and stops once when th
 
 Open `report.html` in the run directory for the result, source locations, and guest checkpoints. Reports work offline. See the [debugging guide](docs/debugging.md) for interactive GDB, the VS Code launch configuration, USB transfer traces, and analysis of saved runs.
 
+## Send and receive Ethernet frames over virtual USB
+
+The [USB Ethernet driver](examples/usbnet/) registers `kml0` inside the guest. A separate checker verifies frame contents through the Linux network stack. KmodLab checks the USB exchanges, interface lifecycle and packet counters.
+
+```powershell
+.\kmodlab.cmd test examples/usbnet/kmodlab.toml --model examples/usbnet/device.toml
+.\kmodlab.cmd test examples/usbnet/kmodlab.toml --model examples/usbnet/loss.toml --replug --usb-trace
+```
+
+The second command injects a lost reply and a short frame on each connection. Expect five frames sent, three received and two dropped per session. See the [Ethernet guide](docs/ethernet.md) for MAC and MTU checks, deliberate payload corruption and the offline report.
+
 ## Test a stateful USB controller
 
 The [controller example](examples/control/) uses real Linux `usb_control_msg` calls to write a virtual register, read it back, start the controller and poll its status. The driver verifies the final register value over a bulk endpoint.
@@ -114,6 +125,7 @@ From the repository root, create a project in a **new** directory. The Windows l
 | --- | --- |
 | `minimal` (default) | Load a small kernel module and confirm it appears in `/proc/modules`. |
 | `vnet` | Register a virtual Ethernet device and exercise its link state. |
+| `usbnet` | Exchange Ethernet frames on a synthetic USB NIC with `--model PATH/device.toml`. |
 | `control` | Write virtual registers and check device states with `--model PATH/device.toml`. |
 | `protocol` | Exercise a synthetic USB bulk protocol with `--model PATH/device.toml`. Includes recovery and mismatch scenarios. |
 | `usb` | Register a USB driver with an empty ID table and verify its sysfs entry. No hardware is attached. |
@@ -176,7 +188,7 @@ Each build or test writes to a separate `runs/<module>-<id>/` directory. Start w
 
 The guest loads the module into its own kernel. By default QEMU exposes no host disks, network interfaces, or USB devices. Physical passthrough gives the guest control of the selected USB device until the session ends. **Build only trusted source code.** Kbuild, Makefiles, and build helpers run on the host before the guest starts. Use an unprivileged account when possible.
 
-The Ethernet sample drops outgoing frames. The virtual USB test checks driver callbacks with a QEMU tablet. Physical USB enumeration alone does not demonstrate firmware loading, network connectivity, or throughput. This version supports Ubuntu 7.0 generic kernel builds on x86_64. Cross-series kernels and vendor-specific hardware emulation remain outside its scope.
+The default `vnet` sample drops outgoing frames. The `usbnet` sample tests a synthetic layer-2 protocol. The virtual USB test checks driver callbacks with a QEMU tablet. Physical USB enumeration alone does not demonstrate firmware loading, network connectivity, or throughput. This version supports Ubuntu 7.0 generic kernel builds on x86_64. Cross-series kernels and vendor-specific hardware emulation remain outside its scope.
 
 ## Contributing
 

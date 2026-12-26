@@ -42,6 +42,16 @@ class CliTests(unittest.TestCase):
         self.assertIn("2 endpoints, 4 steps", result.stdout)
         self.assertNotIn("Results:", result.stdout)
 
+    def test_ethernet_summary_and_required_interface(self):
+        path = "examples/usbnet/device.toml"
+        result = self.invoke("model", path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Ethernet, 5 frames, 128 bytes, MTU 1400", result.stdout)
+        result = self.invoke("test", "examples/control/kmodlab.toml", "--model", path)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("test.interface", result.stderr)
+        self.assertNotIn("Results:", result.stdout)
+
     def test_controller_summary(self):
         result = self.invoke("model", "examples/control/device.toml")
         self.assertEqual(result.returncode, 0, result.stderr)

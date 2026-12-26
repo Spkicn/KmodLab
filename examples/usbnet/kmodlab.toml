@@ -1,0 +1,7 @@
+[module]
+name = "labeth"
+
+[test]
+alias_prefix = "usb:vF055p0007"
+interface = "kml0"
+sysfs = ["/sys/class/net/kml0"]

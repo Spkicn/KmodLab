@@ -37,6 +37,8 @@ For [USB model](docs/models.md) changes, run the recovery scenario with `--replu
 
 For [controller](docs/control.md) changes, test the generated `control` project with `--replug --usb-trace`. Check for 18 control requests, two bulk reads and final state `running`. The deliberate mismatch must fail at `wIndex` on step 2.
 
+For [USB Ethernet](docs/ethernet.md) changes, exercise clean traffic, expected drops across replug and the negative payload check. Confirm that `corrupt.toml` fails even when packet counters match.
+
 Keep hardware tests opt-in. Do not add physical device identifiers or Windows bus IDs to CI. See [USB testing and recovery](docs/usb.md) for the distinction between enumeration and driver binding.
 
 For debugger changes, run `python3 -m kmodlab test --break-at lab_open` and check the source location in `diagnostics.json`. For trace changes, add `--usb-trace` to the virtual USB command above. Confirm the HTML report opens offline, the CSV contains only metadata, and the default test still runs without GDB.
@@ -47,4 +49,4 @@ For debugger changes, run `python3 -m kmodlab test --break-at lab_open` and chec
 - Keep generated modules, caches, vendor firmware, private configurations, and raw logs out of the repository. Remove local paths and personal information from excerpts you share.
 - Confirm that you can contribute the code under [GPL-2.0-only](LICENSE).
 
-[GitHub Actions](.github/workflows/ci.yml) runs the unit tests and shell syntax check on pushes and pull requests. A manual workflow run also exercises the sample and all five project templates in QEMU. When changing kernel selection or packaging, test at least two cached releases with `python3 -m kmodlab test --all-cached` and inspect the combined `matrix.json` report.
+[GitHub Actions](.github/workflows/ci.yml) runs the unit tests and shell syntax check on pushes and pull requests. A manual workflow run also exercises the sample and all six project templates in QEMU. When changing kernel selection or packaging, test at least two cached releases with `python3 -m kmodlab test --all-cached` and inspect the combined `matrix.json` report.

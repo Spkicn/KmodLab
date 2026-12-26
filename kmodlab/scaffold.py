@@ -6,6 +6,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEMPLATES = {
     "minimal": HERE / "templates/minimal.c",
+    "usbnet": HERE.parent / "examples/usbnet/labeth.c",
     "vnet": HERE.parent / "examples/vnet/labnet.c",
     "usb": HERE / "templates/usb.c",
     "control": HERE.parent / "examples/control/labctrl.c",
@@ -23,6 +24,8 @@ def create(directory, template, name=None):
     config = f'[module]\nname = "{name}"\n\n[test]\ntimeout = 90\n'
     if template == "vnet":
         config += 'sysfs = ["/sys/class/net/lab0"]\ninterface = "lab0"\n'
+    elif template == "usbnet":
+        config += 'interface = "kml0"\n'
     elif template == "usb":
         config += f'sysfs = ["/sys/bus/usb/drivers/{name}"]\n'
     files = {
@@ -31,7 +34,8 @@ def create(directory, template, name=None):
         "kmodlab.toml": config,
         ".gitignore": "*.ko\n*.o\n*.mod\n*.mod.c\n.*.cmd\nModule.symvers\nmodules.order\n",
     }
-    scenarios = {"control": ("device", "mismatch"), "protocol": ("device", "recovery", "mismatch")}
+    scenarios = {"usbnet": ("device", "loss", "corrupt"),
+                 "control": ("device", "mismatch"), "protocol": ("device", "recovery", "mismatch")}
     for scenario in scenarios.get(template, ()):
         filename = scenario + ".toml"
         files[filename] = (TEMPLATES[template].parent / filename).read_text()

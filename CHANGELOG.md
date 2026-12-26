@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Test virtual USB Ethernet with the `usbnet` project template, a Linux network driver and an independent in-guest frame checker.
+- Check MAC, MTU, carrier, link state, interface removal and per-session counters. Verify outgoing bulk data and received Ethernet frames byte by byte.
+- Model dropped replies, undersized frames and payload corruption in TOML. Preserve counter evidence on payload failures.
+- Add `ethernet.json`, an offline report table, a VS Code task and manual CI checks.
+
 ## 0.6.0
 
 - Model vendor control requests alongside bulk transfers. Match setup fields and optional request lengths, including zero-length commands, short reads and EP0 stalls.

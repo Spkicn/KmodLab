@@ -101,14 +101,26 @@ def load_order(target, dependencies):
 
 
 def validate_log(log, version, project, modules):
-    markers = [f"KML_KERNEL {version}", *(f"KML_LOADED {m}" for m in modules),
-               *project.usb.markers(), *(f"KML_EXISTS {p}" for p in project.sysfs)]
-    if project.interface:
+    markers = [f"KML_KERNEL {version}", *(f"KML_LOADED {m}" for m in modules)]
+    net = project.usb.model and project.usb.model.network
+    for marker in project.usb.markers():
+        if net and marker == "KML_USB_ABSENT":
+            markers.append(f"KML_NET_REMOVED {project.interface}")
+        markers.append(marker)
+        if net and marker == "KML_USB_BOUND":
+            markers.extend(net.markers(project.interface))
+    markers.extend(f"KML_EXISTS {p}" for p in project.sysfs)
+    if project.interface and not net:
         markers.append("KML_LINK_CYCLE " + project.interface)
     markers.append("KML_CHECKS_DONE")
     fault = FAULT.search(log)
     if fault:
         raise RuntimeError(f"Guest failure: {fault[0]}")
+    if net:
+        expected = net.markers(project.interface)[1]
+        observed = [line for line in log.splitlines() if line.startswith("KML_NET_STATS ")]
+        if observed != [expected] * (1 + int(project.usb.replug)):
+            raise RuntimeError(f"Ethernet counter mismatch. Expected {expected} per session, got {observed}.")
     lines = iter(log.splitlines())
     for marker in markers:
         if marker not in lines:

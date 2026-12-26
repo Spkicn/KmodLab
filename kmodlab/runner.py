@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import debugger, diagnostics, guest, sdk, usb
+from . import debugger, diagnostics, ethernet, guest, sdk, usb
 from .report import matrix as report_html
 from .project import load_order, validate_log
 
@@ -84,6 +84,20 @@ def initramfs(project, ko, work, version, env):
     write_lines(root / "checks", project.sysfs)
     write_lines(root / "interface", [project.interface] if project.interface else [])
     opts = project.usb
+    if opts.model and opts.model.network:
+        net = opts.model.network
+        check = work / "checker"
+        check.mkdir()
+        shutil.copy(Path(__file__).with_name("kmlcheck.c"), check)
+        (check / "Kbuild").write_text("obj-m := kmlcheck.o\n")
+        headers = sdk.target_root(version) / "usr/src" / f"linux-headers-{version}"
+        with (ko.parent / "build.log").open("ab") as log:
+            subprocess.run(["make", "-s", "-C", headers, f"M={check}", "CC=x86_64-linux-gnu-gcc",
+                            "modules"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+        shutil.copy(check / "kmlcheck.ko", root)
+        # The guest must independently check every full-length reply, including corruption tests.
+        plan = net.plan.replace("C", "E")
+        write_lines(root / "ethernet", [f"{project.interface} {net.mac} {net.mtu} {net.size} {plan}"])
     if opts.identity:
         write_lines(root / "usb-check", [f"{opts.identity} {project.module} "
                                          f"{int(opts.require_bound)} {int(opts.replug)}"])
@@ -132,6 +146,9 @@ def run_one(action, project, out, release, offline):
     def save():
         if (out / "protocol.json").is_file():
             status["protocol"] = json.loads((out / "protocol.json").read_text())
+        if project.usb.model and project.usb.model.network and (out / "serial.log").is_file():
+            serial = diagnostics.read(out / "serial.log")
+            status["ethernet"] = ethernet.evidence(project.usb.model.network, project.interface, serial)
         save_json(out / "status.json", status)
         if status["status"] in ("passed", "failed"):
             try:

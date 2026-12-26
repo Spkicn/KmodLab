@@ -9,6 +9,7 @@ import time
 from contextlib import ExitStack
 
 from . import redir, usb
+from .diagnostics import FAULT
 
 
 class Monitor:
@@ -126,6 +127,11 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                         monitor.command("device_add", **usb.qemu_device(options, device))
                         state = "reconnected"
             if backend and not proc.returncode:
+                # Report the first guest failure before checking for missing follow-up requests.
+                if options.model.network:
+                    fault = FAULT.search(log.read_text(errors="replace"))
+                    if fault:
+                        raise RuntimeError(f"Guest failure: {fault[0]}")
                 backend.replay.complete()
                 if backend.replay.cycle != 1 + int(options.replug):
                     raise RuntimeError("Incorrect number of protocol sessions.")

@@ -5,6 +5,8 @@ import re
 import tomllib
 from dataclasses import dataclass, replace
 
+from . import ethernet
+
 
 @dataclass(frozen=True)
 class Setup:
@@ -45,6 +47,7 @@ class Model:
     registers: tuple[tuple[str, bytes], ...] = ()
     initial: str = ""
     final: str = ""
+    network: ethernet.Ethernet | None = None
 
     @property
     def vendor(self):
@@ -172,7 +175,7 @@ def validate_graph(steps, initial, final):
 
 def parse(raw):
     doc = tomllib.loads(raw.decode("utf-8"))
-    fields(doc, {"device", "step", "registers", "machine", "rule"}, "model")
+    fields(doc, {"device", "step", "registers", "machine", "rule", "ethernet"}, "model")
     device = doc.get("device", {})
     fields(device, {"name", "id", "endpoints"}, "device")
     title = name(device.get("name"), "device.name")
@@ -185,6 +188,12 @@ def parse(raw):
     ports = tuple(map(endpoint, ports))
     if len(set(ports)) != len(ports):
         raise ValueError("Duplicate bulk endpoint.")
+    if "ethernet" in doc:
+        if doc.keys() - {"device", "ethernet"}:
+            raise ValueError("Ethernet models cannot mix with other scenarios.")
+        net = ethernet.parse(doc["ethernet"], ports)
+        steps = tuple(Step(label, ep, data, False) for label, ep, data in net.exchanges())
+        return Model(title, identity.lower(), ports, steps, hashlib.sha256(raw).hexdigest(), network=net)
     registers = doc.get("registers", {})
     if not isinstance(registers, dict) or len(registers) > 64:
         raise ValueError("Use a [registers] table with at most 64 entries.")

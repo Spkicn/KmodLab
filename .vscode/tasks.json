@@ -30,6 +30,15 @@
       "problemMatcher": []
     },
     {
+      "label": "KmodLab: Test USB Ethernet",
+      "type": "shell",
+      "command": "python3 -m kmodlab test examples/usbnet/kmodlab.toml --model examples/usbnet/loss.toml --replug --usb-trace",
+      "windows": { "command": ".\\kmodlab.cmd test examples/usbnet/kmodlab.toml --model examples/usbnet/loss.toml --replug --usb-trace" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
       "label": "KmodLab: Test USB controller states",
       "type": "shell",
       "command": "python3 -m kmodlab test examples/control/kmodlab.toml --model examples/control/device.toml --replug --usb-trace",

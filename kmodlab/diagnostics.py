@@ -91,6 +91,9 @@ def analyze(folder, status):
             writer.writerows(rows)
     evidence = {"events": events, "issues": issues, "frames": [], "breakpoints": hits,
                 "usb_records": len(rows), "usb_limit_reached": len(rows) == 256}
+    if network := status.get("ethernet"):
+        evidence["ethernet"] = network
+        (folder / "ethernet.json").write_text(json.dumps(network, indent=2) + "\n")
     if replay := status.get("protocol"):
         evidence["protocol"] = {
             "model": replay["model"], "cycles": replay["cycles"],

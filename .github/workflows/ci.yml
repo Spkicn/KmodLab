@@ -71,6 +71,26 @@ jobs:
           cat control.log
           test "$result" = 1
           grep -E "Cycle 1, step 2: .*wIndex=0x0021.*wIndex=0x0020" control.log
+      - name: Verify USB Ethernet delivery, loss and corruption
+        run: |
+          python3 -m kmodlab init demo-nic --template usbnet
+          python3 -m kmodlab test demo-nic/kmodlab.toml --model demo-nic/device.toml --offline
+          python3 -m kmodlab test examples/usbnet/kmodlab.toml --model examples/usbnet/loss.toml --replug --usb-trace --offline
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          rows = json.loads(next(Path("runs").glob("labeth-*/ethernet.json")).read_text())["sessions"]
+          assert [s["removed"] for s in rows] == [True, False]
+          for row in rows:
+              assert row["counters_match"] and row["link_down"]
+              stats = row["counters"]
+              assert (stats["tx_packets"], stats["rx_packets"], stats["rx_dropped"], stats["rx_errors"]) == (5, 3, 2, 1)
+          PY
+          result=0
+          python3 -m kmodlab test demo-nic/kmodlab.toml --model demo-nic/corrupt.toml --offline > corrupt.log 2>&1 || result=$?
+          cat corrupt.log
+          test "$result" = 1
+          grep -F "Ethernet frame 5 mismatch at byte 127" corrupt.log
       - name: Test generated projects offline
         run: |
           for template in minimal usb vnet; do
@@ -87,5 +107,6 @@ jobs:
             runs/**/matrix.json
             runs/**/report.html
             runs/**/diagnostics.json
+            runs/**/ethernet.json
             runs/**/protocol.json
             runs/**/usb-trace.csv
