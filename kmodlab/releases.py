@@ -3,7 +3,13 @@
 import re
 
 
+def is_custom(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"7\.0\.[0-9]+-kml-[a-z][a-z0-9-]{0,19}", value))
+
+
 def check_release(value):
+    if is_custom(value):
+        return value
     if not isinstance(value, str) or not re.fullmatch(r"7\.0\.[0-9]+-[0-9]+-generic", value):
         raise ValueError(f"Expected an Ubuntu 7.0 release such as 7.0.0-48-generic, got {value!r}.")
     return value

@@ -4,11 +4,11 @@ Build an out-of-tree Linux kernel module on Windows with WSL2, then load it in a
 
 The [sample Ethernet driver](examples/vnet/) creates a virtual interface called `lab0`. KmodLab checks that the interface exists, brings it up, and brings it back down. You can run the example on one computer without a physical adapter, vendor firmware, or a remote server.
 
-**Version 0.8.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
+**Version 0.9.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic and custom guests | [GPL-2.0-only](LICENSE)
 
 ## Run the example
 
-You need Ubuntu 26.04 on x86_64, either under WSL2 or on a Linux host. Allow at least 1.5 GiB of free space during setup. The first SDK takes about 600 MiB. Each additional kernel uses about 360 MiB and shares the compiler and QEMU. QEMU uses software emulation with two virtual CPUs and 768 MiB of guest memory, so nested virtualization is optional.
+You need Ubuntu 26.04 on x86_64, either under WSL2 or on a Linux host. Allow at least 1.5 GiB of free space during setup. The first SDK takes about 600 MiB. Each additional generic kernel uses about 360 MiB and shares the compiler and QEMU. QEMU uses software emulation with two virtual CPUs and 768 MiB of guest memory for generic kernels, so nested virtualization is optional.
 
 ### Windows with WSL2
 
@@ -54,6 +54,17 @@ PASS test labnet 7.0.0-48-generic
 ```
 
 Use the final `PASS` line and exit code to determine the result. KmodLab waits for QEMU to exit and checks the entire serial log. A kernel panic after `KML_CHECKS_DONE`, a timeout, or a missing marker still fails the test.
+
+## Run a regression suite
+
+```powershell
+.\kmodlab.cmd setup --model
+.\kmodlab.cmd suite examples/regression.toml --all-cached
+```
+
+The [five virtual scenarios](examples/regression.toml) run on every cached kernel. Open the suite's `report.html` to inspect each result. Use `compare BEFORE AFTER` with two saved result directories to identify regressions and missing targets.
+
+For memory and locking checks, run `.\kmodlab.cmd kernel-build -j 4` and use the printed release with `test -k RELEASE --kmemleak`. The optional build needs several GiB of disk space. See [debug kernels and regression testing](docs/quality.md) for KASAN, Lockdep, leak scans and custom profiles.
 
 ## Debug a driver callback
 
@@ -179,17 +190,20 @@ This checks that the module builds and loads. Add sysfs or interface checks if t
 
 | Command | What it does |
 | --- | --- |
+| `kernel-build [--name NAME] [--config FILE] [-j JOBS]` | Builds a private Linux 7.0 guest and matching Kbuild tree. |
+| `suite FILE [--all-cached] [--kmemleak]` | Tests virtual scenarios across selected kernels. |
+| `compare BEFORE AFTER` | Compares saved results and writes a report under AFTER. |
 | `model FILE` | Validates a virtual USB scenario without starting QEMU. |
 | `usb [--json]` | Lists Windows devices through usbipd-win and Linux devices through sysfs. |
 | `gdb` | Attaches to a test started with `--wait-gdb`. |
-| `analyze DIR` | Rebuilds diagnostic files and reports for a completed run or matrix. |
+| `analyze DIR` | Rebuilds diagnostic files and reports for a completed run, matrix or suite. |
 | `doctor` | Checks the host, required tools, and default kernel. |
 | `init DIR [--template TYPE]` | Creates a project without modifying existing directories. |
 | `kernels [--available]` | Lists cached releases, the default, and optionally the releases in local APT indexes. |
 | `use RELEASE` | Sets the default guest kernel for the current Linux user. |
 | `setup [--model] [--usb] [--gdb]` | Prepares the SDK and optional virtual USB, physical USB or GDB dependencies. |
 | `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
-| `test [config]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
+| `test [config] [--kmemleak]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 
 Both `build` and `test` default to [the sample configuration](examples/vnet/kmodlab.toml). Run any command with `--help` for its usage.
 
@@ -199,7 +213,7 @@ Each build or test writes to a separate `runs/<module>-<id>/` directory. Start w
 
 The guest loads the module into its own kernel. By default QEMU exposes no host disks, network interfaces, or USB devices. Physical passthrough gives the guest control of the selected USB device until the session ends. **Build only trusted source code.** Kbuild, Makefiles, and build helpers run on the host before the guest starts. Use an unprivileged account when possible.
 
-The default `vnet` sample drops outgoing frames. The `usbnet` sample tests a synthetic layer-2 protocol. The virtual USB test checks driver callbacks with a QEMU tablet. Physical USB enumeration alone does not demonstrate firmware loading, network connectivity, or throughput. This version supports Ubuntu 7.0 generic kernel builds on x86_64. Cross-series kernels and vendor-specific hardware emulation remain outside its scope.
+The default `vnet` sample drops outgoing frames. The `usbnet` sample tests a synthetic layer-2 protocol. The virtual USB test checks driver callbacks with a QEMU tablet. Physical USB enumeration alone does not demonstrate firmware loading, network connectivity, or throughput. This version supports Ubuntu 7.0 generic and locally built Linux 7.0 guests on x86_64. Cross-series kernels and vendor-specific hardware emulation remain outside its scope.
 
 ## Contributing
 

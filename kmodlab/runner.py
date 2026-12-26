@@ -7,7 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import async_usb, debugger, diagnostics, ethernet, guest, sdk, usb
+from . import async_usb, custom, debugger, diagnostics, ethernet, guest, sdk, usb
+from .releases import is_custom
 from .report import matrix as report_html
 from .project import load_order, validate_log
 
@@ -20,7 +21,7 @@ def build(project, work, out, version, env):
                                     ".*.cmd", "Module.symvers", "modules.order", ".tmp_versions")
     shutil.copytree(project.source, src, ignore=ignore, symlinks=True)
     headers = sdk.target_root(version) / "usr/src" / f"linux-headers-{version}"
-    cmd = ["make", "-j4", "-C", headers, f"M={src}", "CC=x86_64-linux-gnu-gcc",
+    cmd = ["make", "-j4", "-C", headers, f"M={src}", "CC=gcc" if is_custom(version) else "CC=x86_64-linux-gnu-gcc",
            f"KCFLAGS=-g -fdebug-prefix-map={src}=/kmodlab/src", "modules"]
     with (out / "build.log").open("wb") as f:
         result = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT)
@@ -57,13 +58,15 @@ def initramfs(project, ko, work, version, env):
     for f in (sdk.SDK / "lib/firmware").glob("regulatory.db*"):
         shutil.copy(f, root / "lib/firmware")
     modules = sdk.target_root(version) / "usr/lib/modules" / version / "kernel"
-    index = {p.name.removesuffix(".ko.zst").replace("-", "_"): p
-             for p in modules.rglob("*.ko.zst")}
+    index = {p.name.removesuffix(".zst").removesuffix(".ko").replace("-", "_"): p
+             for p in modules.rglob("*.ko*") if p.name.endswith((".ko", ".ko.zst"))}
 
     def unpack(name):
         dest = root / (name + ".ko")
         if name == project.module:
             shutil.copyfile(ko, dest)
+        elif name in index and index[name].suffix == ".ko":
+            shutil.copyfile(index[name], dest)
         elif name in index:
             with dest.open("wb") as f:
                 subprocess.run(["zstd", "-dc", index[name]], env=env, stdout=f, check=True)
@@ -73,8 +76,12 @@ def initramfs(project, ko, work, version, env):
         return [d for d in deps.strip().split(",") if d]
 
     order = load_order(project.module, unpack)
+    if project.kmemleak:
+        (root / "scan-leaks").touch()
     if project.usb_trace:
-        if "usbmon" not in order:
+        config = sdk.target_root(version) / "boot" / f"config-{version}"
+        built_in = config.exists() and "CONFIG_USB_MON=y" in config.read_text().splitlines()
+        if "usbmon" not in order and not built_in:
             extra = load_order("usbmon", unpack)
             order = [m for m in extra if m not in order] + order
         (root / "trace-usb").touch()
@@ -94,7 +101,7 @@ def initramfs(project, ko, work, version, env):
         (check / "Kbuild").write_text("obj-m := kmlcheck.o\n")
         headers = sdk.target_root(version) / "usr/src" / f"linux-headers-{version}"
         with (ko.parent / "build.log").open("ab") as log:
-            subprocess.run(["make", "-s", "-C", headers, f"M={check}", "CC=x86_64-linux-gnu-gcc",
+            subprocess.run(["make", "-s", "-C", headers, f"M={check}", "CC=gcc" if is_custom(version) else "CC=x86_64-linux-gnu-gcc",
                             "modules"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
         shutil.copy(check / "kmlcheck.ko", root)
         # The guest must independently check every full-length reply, including corruption tests.
@@ -111,12 +118,12 @@ def initramfs(project, ko, work, version, env):
 
 
 def boot(project, work, out, version, env, order, device, debug=None):
-    cmd = ["qemu-system-x86_64", "-accel", "tcg", "-cpu", "max", "-m", "768", "-smp", "2",
+    cmd = ["qemu-system-x86_64", "-accel", "tcg", "-cpu", "max", "-m", "1536" if is_custom(version) else "768", "-smp", "2",
            "-nodefaults", "-no-reboot", "-display", "none", "-nic", "none", "-monitor", "none",
            "-serial", "stdio", "-L", sdk.SDK / "usr/share/qemu",
            "-bios", sdk.SDK / "usr/share/seabios/bios-256k.bin",
            "-kernel", sdk.target_root(version) / "boot" / f"vmlinuz-{version}", "-initrd", work / "initrd",
-           "-append", "console=ttyS0 panic=1 oops=panic"]
+           "-append", "console=ttyS0 panic=1 oops=panic" + (" kmemleak=on" if project.kmemleak else "")]
     log = out / "serial.log"
     try:
         guest.supervise(cmd, env, work, log, project.timeout, project.usb, device, debug)
@@ -166,10 +173,17 @@ def run_one(action, project, out, release, offline):
     save()
     try:
         version = sdk.setup(release, offline)
-        status.update(kernel=version, stage="build")
+        status["kernel"] = version
+        config = sdk.target_root(version) / "boot" / f"config-{version}"
+        if config.exists():
+            status["instrumentation"] = custom.features(config.read_text())
+        status["kmemleak_requested"] = project.kmemleak
+        if project.kmemleak and not status.get("instrumentation", {}).get("kmemleak"):
+            raise RuntimeError("Selected kernel lacks CONFIG_DEBUG_KMEMLEAK. Run kernel-build first.")
+        status.update(stage="build")
         save()
         print(f"Building {project.name}.ko for Linux {version}", flush=True)
-        env = sdk.environment()
+        env = custom.environment() if is_custom(version) else sdk.environment()
         with tempfile.TemporaryDirectory(dir=sdk.CACHE) as tmp:
             work = Path(tmp)
             ko = build(project, work, out, version, env)

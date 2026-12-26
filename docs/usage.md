@@ -21,7 +21,7 @@ For example, add this table to a project configuration to test the same module a
 releases = ["7.0.0-34-generic", "7.0.0-48-generic"]
 ```
 
-The list must contain at least one full Ubuntu 7.0 generic release. The runner skips repeated names and preserves the order of the first occurrence. These commands prepare both releases, switch the default, and override it for a single offline build.
+Supply at least one full Ubuntu 7.0 generic or [locally built guest](quality.md) release. The runner skips repeated names and preserves the order of the first occurrence. These commands prepare both releases, switch the default, and override it for a single offline build.
 
 ```powershell
 .\kmodlab.cmd setup -k 7.0.0-34-generic -k 7.0.0-48-generic
@@ -86,7 +86,7 @@ Replace the example names and device ID with values from your driver. The regist
 
 1. **Prepare the SDK.** KmodLab caches tools under `/var/tmp/kmodlab-<uid>/`. The SDK files `kernel.release` and `packages.txt` record the selected kernel and package checksums. Existing v0.1 SDKs work without migration. The first kernel lives alongside the shared tools. Additional kernels live under `kernels/<release>/` with separate release and package records.
 2. **Build the module.** KmodLab copies the driver directory into a temporary workspace and runs `make -C <headers> M=<source-copy> modules`. Kbuild must place the target `.ko` directly in that copy. Keep the source directory small and self-contained. References and symlinks to files outside the directory may break after copying.
-3. **Resolve dependencies.** KmodLab follows the hard dependencies reported by `modinfo -F depends` and collects compressed modules from the Ubuntu kernel package. It loads each dependency once, before the modules that need it. Each run supports one out-of-tree target. Additional out-of-tree dependencies, soft dependencies, module parameters, and vendor firmware are outside the current scope.
+3. **Resolve dependencies.** KmodLab follows the hard dependencies reported by `modinfo -F depends` and collects matching `.ko` or `.ko.zst` files from the selected kernel. It loads each dependency once, before the modules that need it. Each run supports one out-of-tree target. Additional out-of-tree dependencies, soft dependencies, module parameters, and vendor firmware are outside the current scope.
 4. **Run the guest.** The [guest init script](../kmodlab/init.sh) uses BusyBox to mount procfs and sysfs, load each module, and run the configured checks. When you request a USB device, the host attaches it after module loading and the guest checks it before the usual sysfs and network checks. The host verifies the kernel release and marker order, then scans the complete serial log for guest failures, panics, oopses, bugs, and kernel warnings.
 5. **Review the results.** The guest powers off and KmodLab releases the temporary build directory. Each run keeps its own artifacts under `runs/`. Remove old run directories when you no longer need them. Review logs for local paths and personal information before sharing them.
 

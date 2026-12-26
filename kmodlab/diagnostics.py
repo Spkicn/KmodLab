@@ -9,7 +9,9 @@ import subprocess
 from . import report
 
 FAULT = re.compile(r"\b(?:Kernel panic|BUG:|Oops:|WARNING:|KML_FAIL\b|KASAN:|KMSAN:|"
-                   r"refcount_t: (?:underflow|saturated)|kmemleak: [1-9]\d* new suspected memory leaks?)"
+                   r"refcount_t: (?:underflow|saturated)|kmemleak: [1-9]\d* new suspected memory leaks?|"
+                   r"possible circular locking dependency detected|possible recursive locking detected|"
+                   r"inconsistent lock state|held lock freed|INFO: task [^\n]+ blocked for more than)"
                    r"[^\r\n]*")
 FRAME = re.compile(r"([\w.]+)\+0x([a-fA-F0-9]+)/0x[a-fA-F0-9]+\s+\[([\w-]+)(?:\s[^]]*)?\]")
 URB = re.compile(r"KML_URB (\d+) ([SCE]) ([BCIZ][io]:\d+:\d+:\d+) (s|-?\d+(?::-?\d+)*) (\d+)")
@@ -93,6 +95,17 @@ def analyze(folder, status):
             writer.writerows(rows)
     evidence = {"events": events, "issues": issues, "frames": [], "breakpoints": hits,
                 "usb_records": len(rows), "usb_limit_reached": len(rows) == 256}
+    if status.get("instrumentation"):
+        evidence["initialized"] = {
+            "kasan": "KernelAddressSanitizer initialized" in serial,
+            "lockdep": "Lock dependency validator:" in serial,
+            "kmemleak": "kmemleak: Kernel memory leak detector initialized" in serial,
+        }
+    if status.get("kmemleak_requested") or "KML_KMEMLEAK_READY" in lines:
+        scan = "clean" if "KML_KMEMLEAK_CLEAN" in lines else "incomplete"
+        if "KML_FAIL kmemleak-found" in lines:
+            scan = "suspected leaks"
+        evidence["kmemleak_scan"] = scan
     if audit := status.get("async"):
         evidence["async"] = audit
         (folder / "async.json").write_text(json.dumps(audit, indent=2) + "\n")
@@ -128,13 +141,34 @@ def analyze(folder, status):
             evidence["symbol_warning"] = str(error)
         evidence["frames"].append({"function": name, "offset": offset, "source": location,
                                    "kind": "breakpoint" if index >= len(stack) else "stack"})
+    if issues and status.get("stage") != "build":
+        first = issues[0]["line"] - 1
+        excerpt = lines[max(0, first - 8):first + 96]
+        if "KML_FAIL kmemleak-found" in lines:
+            excerpt = lines[max(0, first - 100):first + 1]
+        incident = {"kernel": status.get("kernel"), "module": module, "issues": issues,
+                    "frames": evidence["frames"], "context": [s[:1000] for s in excerpt]}
+        (folder / "incident.json").write_text(json.dumps(incident, indent=2) + "\n")
     (folder / "diagnostics.json").write_text(json.dumps(evidence, indent=2) + "\n")
     report.render(folder, status, evidence, rows)
     return evidence
 
 
 def regenerate(folder):
-    if (folder / "matrix.json").is_file():
+    if (folder / "suite.json").is_file():
+        from . import suite
+        from .releases import check_release
+        data = json.loads((folder / "suite.json").read_text())
+        if data.get("status") not in ("passed", "failed"):
+            raise ValueError("A complete suite is required.")
+        suite.results(folder)
+        for row in data["results"]:
+            child = folder / suite.case_id(row["case"]) / check_release(row["kernel"])
+            if child.is_symlink() or child.parent.is_symlink():
+                raise ValueError("Unexpected link in suite results.")
+            regenerate(child)
+        suite.render(folder, data)
+    elif (folder / "matrix.json").is_file():
         matrix = json.loads((folder / "matrix.json").read_text())
         if matrix["status"] == "running":
             raise ValueError("Wait until the matrix has finished.")

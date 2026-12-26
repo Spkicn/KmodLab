@@ -21,6 +21,15 @@
       "problemMatcher": []
     },
     {
+      "label": "KmodLab: Run the regression suite",
+      "type": "shell",
+      "command": "python3 -m kmodlab suite examples/regression.toml --all-cached",
+      "windows": { "command": ".\\kmodlab.cmd suite examples/regression.toml --all-cached" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
       "label": "KmodLab: Test virtual USB hotplug",
       "type": "shell",
       "command": "python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --live",

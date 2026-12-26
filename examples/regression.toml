@@ -1,0 +1,27 @@
+[[case]]
+name = "ethernet-link"
+config = "vnet/kmodlab.toml"
+
+[[case]]
+name = "usb-recovery"
+config = "protocol/kmodlab.toml"
+model = "protocol/recovery.toml"
+replug = true
+usb_trace = true
+
+[[case]]
+name = "controller"
+config = "control/kmodlab.toml"
+model = "control/device.toml"
+
+[[case]]
+name = "ethernet-loss"
+config = "usbnet/kmodlab.toml"
+model = "usbnet/loss.toml"
+replug = true
+
+[[case]]
+name = "async-timeout"
+config = "async/kmodlab.toml"
+model = "async/timeout.toml"
+cycles = 2

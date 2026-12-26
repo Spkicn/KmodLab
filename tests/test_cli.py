@@ -17,6 +17,9 @@ class CliTests(unittest.TestCase):
     def test_help_explains_each_command(self):
         for command, phrase in [
             ("doctor", "host environment"),
+            ("kernel-build", "debug kernel"),
+            ("suite", "virtual scenarios"),
+            ("compare", "completed runs"),
             ("analyze", "HTML report"),
             ("gdb", "--wait-gdb"),
             ("usb", "USB devices"),

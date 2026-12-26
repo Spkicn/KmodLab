@@ -12,7 +12,7 @@ def e(value):
     return escape(str(value))
 
 
-def page(folder, title, state, subtitle, body):
+def page(folder, title, state, subtitle, body, filename="report.html"):
     style = Path(__file__).with_name("report.css").read_text()
     tone = "ok" if state == "passed" else "bad"
     html = f"""<!doctype html>
@@ -24,7 +24,7 @@ def page(folder, title, state, subtitle, body):
 <section class="hero"><div><h1>{e(title)}</h1><p>{e(subtitle)}</p></div>
 <strong class="{tone}">{e(state.upper())}</strong></section>
 {body}<footer>KmodLab &nbsp; / &nbsp; Local diagnostics</footer></main></body></html>"""
-    (folder / "report.html").write_text(html, encoding="utf-8")
+    (folder / filename).write_text(html, encoding="utf-8")
 
 
 def metrics(items):
@@ -134,6 +134,13 @@ def render(folder, status, data, rows):
     state = status["status"]
     body = metrics([("Final stage", status["stage"]), ("Modules", len(status.get("modules", []))),
                     ("Breakpoints hit", len(data["breakpoints"])), ("USB events", len(rows))])
+    if settings := status.get("instrumentation"):
+        flags = ", ".join(key for key, enabled in settings.items() if enabled) or "none"
+        seen = ", ".join(key for key, value in data.get("initialized", {}).items() if value)
+        scan = data.get("kmemleak_scan", "not requested")
+        body += (f'<section><h2>Kernel checks</h2><p>Configured &nbsp; {e(flags)}</p>'
+                 f'<p>Initialization observed &nbsp; {e(seen or "no markers")}</p>'
+                 f'<p>kmemleak scan &nbsp; {e(scan)}</p></section>')
     if status.get("error") or data["issues"]:
         source = "build.log" if status.get("stage") == "build" else "serial.log"
         issues = "".join(f'<li>{source} line {i["line"]} &nbsp; {e(i["message"])}</li>' for i in data["issues"])

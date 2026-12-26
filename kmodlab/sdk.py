@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .releases import check_release, version_key
+from .releases import check_release, is_custom, version_key
 
 CACHE = Path(f"/var/tmp/kmodlab-{os.getuid()}")
 # Keep the first kernel alongside the tools for compatibility with v0.1.
@@ -69,7 +69,7 @@ def cached_releases():
     for path in (CACHE / "kernels").glob("*/kernel.release"):
         if path.parent.name == kernel(path.parent):
             versions.add(path.parent.name)
-    return sorted(versions, key=version_key, reverse=True)
+    return sorted(versions, key=lambda k: (version_key(k), k), reverse=True)
 
 
 def kernel_packages(k):
@@ -116,6 +116,13 @@ def verify(root, tools, release):
     for name in ("usr/bin/busybox", "usr/share/seabios/bios-256k.bin"):
         if not (tools / name).exists():
             raise RuntimeError(f"Missing SDK component: {name}")
+    if is_custom(release):
+        headers = root / "usr/src" / f"linux-headers-{release}"
+        for path in (headers / "Module.symvers", headers / ".config", root / "boot" / f"config-{release}"):
+            if not path.is_file():
+                raise RuntimeError(f"Missing custom kernel component: {path}")
+        if (headers / ".config").read_bytes() != (root / "boot" / f"config-{release}").read_bytes():
+            raise RuntimeError(f"Build configuration does not match the cached kernel: {release}")
     for tool in ("qemu-system-x86_64", "x86_64-linux-gnu-gcc", "make", "zstd", "cpio", "pahole"):
         subprocess.run([tools / "usr/bin" / tool, "--version"], env=environment(tools),
                        stdout=subprocess.DEVNULL, check=True)
@@ -145,7 +152,8 @@ def fetch(row, dest):
     target = dest / name
     for base in ("https://archive.ubuntu.com/ubuntu", "https://mirrors.ustc.edu.cn/ubuntu"):
         proc = subprocess.run(["curl", "-fsSL", "--proto", "=https", "--connect-timeout", "12",
-                               "--max-time", "240", f"{base}/pool/{path}", "-o", target])
+                               "--max-time", "1200" if int(size) > 100_000_000 else "240",
+                               f"{base}/pool/{path}", "-o", target])
         if proc.returncode == 0 and target.stat().st_size == int(size):
             with target.open("rb") as f:
                 if hashlib.file_digest(f, "sha512").hexdigest() == digest:
@@ -182,9 +190,13 @@ def setup(release=None, offline=False):
             raise RuntimeError("No default kernel cached. Run 'setup' first.")
         k = k or recommended()
         first = not SDK.exists()
+        if first and is_custom(k):
+            raise RuntimeError("Run setup and kernel-build before selecting a custom kernel.")
         root = SDK if first else target_root(k)
         if root.exists():
             verify(root, SDK, k)
+        elif is_custom(k):
+            raise RuntimeError(f"Custom kernel {k} is not cached. Run kernel-build first.")
         elif offline:
             raise RuntimeError(f"Kernel {k} is unavailable offline. Run 'setup -k {k}' first.")
         else:

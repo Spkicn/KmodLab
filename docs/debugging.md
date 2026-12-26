@@ -81,6 +81,7 @@ Open `report.html` in the results directory. The report works offline. Expand th
 | --- | --- |
 | `status.json` | Authoritative run status, kernel, last stage, and module digest when available. |
 | `diagnostics.json` | Checkpoints, warning or failure lines, source locations, and trace counts. |
+| `incident.json` | Recognized guest faults, module frames and a bounded serial excerpt that may include addresses. |
 | `gdb.log` | Automatic breakpoint transcript, when requested. |
 | `async.json` | Per-cycle driver counters, outstanding requests and module unload evidence for [async USB](async.md). |
 | `ethernet.json` | Expected and measured NIC counters, fault positions and interface lifecycle for Ethernet models. |
@@ -94,6 +95,6 @@ To repeat analysis on a completed local run without booting QEMU, substitute a r
 .\kmodlab.cmd analyze .\runs\labnet-EXAMPLE
 ```
 
-The analyzer recognizes kernel panics, BUG, Oops, WARNING, and guest failure markers. For frames such as `callback+0x8/0x20 [demo]`, it checks the saved module's SHA-256, identifies the function's ELF section, and resolves the offset using `objdump` and `addr2line`. Only frames explicitly attributed to the tested module are mapped. Ambiguous symbols, out-of-range offsets, missing debug data, or an unmatched module remain unresolved. A stack location is evidence for investigation and does not establish the root cause.
+The analyzer recognizes kernel panics, BUG, Oops, WARNING, guest failure markers and selected sanitizer, kmemleak and locking diagnostics. The [debug guest guide](quality.md) explains how to enable these checks. For frames such as `callback+0x8/0x20 [demo]`, it checks the saved module's SHA-256, identifies the function's ELF section, and resolves the offset using `objdump` and `addr2line`. Only frames explicitly attributed to the tested module are mapped. Ambiguous symbols, out-of-range offsets, missing debug data, or an unmatched module remain unresolved. A stack location is evidence for investigation and does not establish the root cause.
 
 Reanalysis rebuilds derived files and preserves the original run status. A report for an older run can therefore display a warning that an earlier version missed. Re-run the test to apply the current pass/fail rules.

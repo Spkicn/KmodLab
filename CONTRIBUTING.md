@@ -41,6 +41,8 @@ For [USB Ethernet](docs/ethernet.md) changes, exercise clean traffic, expected d
 
 For [asynchronous USB](docs/async.md) changes, check the timeout scenario over multiple cycles. Confirm each session reaches four pending requests, one retry, a disconnect with a pending read and a verified module unload. Exercise the incorrect reply as a negative test.
 
+For [suite and kernel changes](docs/quality.md), run `python3 -m kmodlab suite examples/regression.toml --all-cached` after `setup --model`. Compare two completed runs and confirm a deliberately failed current result returns a nonzero exit code. Test debug profile changes on a new name with a matching `test -k RELEASE --kmemleak` run.
+
 Keep hardware tests opt-in. Do not add physical device identifiers or Windows bus IDs to CI. See [USB testing and recovery](docs/usb.md) for the distinction between enumeration and driver binding.
 
 For debugger changes, run `python3 -m kmodlab test --break-at lab_open` and check the source location in `diagnostics.json`. For trace changes, add `--usb-trace` to the virtual USB command above. Confirm the HTML report opens offline, the CSV contains only metadata, and the default test still runs without GDB.

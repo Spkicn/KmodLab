@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Build and cache private Linux 7.0 guests with matching Kbuild trees, KASAN, kmemleak and Lockdep. Support named configurations and offline reuse.
+- Request a guest leak scan with `--kmemleak`. Report configured checks, observed initialization and scan results separately. Save guest fault context and source locations in `incident.json`.
+- Run virtual scenarios across multiple kernels with `suite`. Include five example cases, linked offline reports, a VS Code task and manual CI coverage.
+- Compare saved tests, builds, matrices and suites. Flag regressions, missing targets and digest changes in HTML and JSON.
+
 ## 0.8.0
 
 - Submit concurrent bulk requests across distinct endpoints, reverse the order of replies and match cancellation by transfer ID.

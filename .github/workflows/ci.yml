@@ -111,6 +111,21 @@ jobs:
           cat mismatch-async.log
           test "$result" = 1
           grep -F "Async data mismatch on 0x84" mismatch-async.log
+      - name: Run the regression suite and compare the Ethernet sample
+        run: |
+          python3 -m kmodlab suite examples/regression.toml --all-cached
+          python3 -m kmodlab compare runs/labnet-*/ runs/suite-*/ethernet-link/*/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          folder, = Path("runs").glob("suite-*")
+          summary = json.loads((folder / "suite.json").read_text())
+          assert summary["requested"] == len(summary["results"]) == 5
+          assert summary["status"] == "passed"
+          comparison, = folder.glob("ethernet-link/*/comparison.json")
+          change, = json.loads(comparison.read_text())["results"]
+          assert change["change"] == "unchanged"
+          PY
       - name: Test generated projects offline
         run: |
           for template in minimal usb vnet; do
@@ -125,6 +140,9 @@ jobs:
             runs/**/*.log
             runs/**/status.json
             runs/**/matrix.json
+            runs/**/suite.json
+            runs/**/comparison.json
+            runs/**/comparison.html
             runs/**/report.html
             runs/**/diagnostics.json
             runs/**/async.json

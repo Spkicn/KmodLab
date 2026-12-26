@@ -99,7 +99,7 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                     line = raw.rstrip(b"\r").decode(errors="replace")
                     if options.live or (line.startswith("KML_") and not line.startswith("KML_URB ")):
                         print(line, flush=True)
-                    if options.asynchronous and (fault := FAULT.search(line)):
+                    if options.asynchronous and "KML_FAIL" in line and (fault := FAULT.search(line)):
                         raise RuntimeError(f"Guest failure: {fault[0]}")
                     if debug:
                         debug.marker(line, proc.stdin, deadline)

@@ -24,6 +24,7 @@ class Project:
     break_at: str = ""
     wait_gdb: bool = False
     usb_trace: bool = False
+    kmemleak: bool = False
 
     @property
     def module(self):
@@ -101,8 +102,20 @@ def load_order(target, dependencies):
     return ordered
 
 
+def validate_device(project, opts):
+    if opts.asynchronous and project.interface:
+        raise ValueError("Async teardown tests cannot run network interface checks.")
+    if opts.model and opts.model.network:
+        if not project.interface or project.interface in (".", "..", "lo"):
+            raise ValueError("An Ethernet model requires test.interface for the USB network device.")
+        if project.module == "kmlcheck":
+            raise ValueError("Module name kmlcheck is reserved for Ethernet tests.")
+
+
 def validate_log(log, version, project, modules):
     markers = [f"KML_KERNEL {version}", *(f"KML_LOADED {m}" for m in modules)]
+    if project.kmemleak:
+        markers.insert(1, "KML_KMEMLEAK_READY")
     net = project.usb.model and project.usb.model.network
     for marker in project.usb.markers():
         if project.usb.asynchronous and marker == "KML_USB_REMOVE":
@@ -116,6 +129,8 @@ def validate_log(log, version, project, modules):
         markers.extend(f"KML_EXISTS {p}" for p in project.sysfs)
     if project.interface and not net:
         markers.append("KML_LINK_CYCLE " + project.interface)
+    if project.kmemleak:
+        markers.append("KML_KMEMLEAK_CLEAN")
     markers.append("KML_CHECKS_DONE")
     fault = FAULT.search(log)
     if fault:

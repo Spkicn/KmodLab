@@ -20,6 +20,15 @@ mount -t proc proc /proc || fail proc
 mount -t sysfs sysfs /sys || fail sys
 mount -t devtmpfs devtmpfs /dev || fail devtmpfs
 echo "KML_KERNEL $(uname -r)"
+if [ -f /trace-usb ] || [ -f /scan-leaks ]; then
+    mount -t debugfs nodev /sys/kernel/debug || fail debugfs
+fi
+if [ -f /scan-leaks ]; then
+    leak=/sys/kernel/debug/kmemleak
+    [ -w "$leak" ] || fail kmemleak-unavailable
+    echo clear > "$leak" || fail kmemleak-clear
+    echo KML_KMEMLEAK_READY
+fi
 while read -r mod; do
     insmod "/$mod.ko" || fail "$mod"
     grep "^$mod " /proc/modules || fail "$mod"
@@ -37,7 +46,6 @@ if [ -f /debug-module ]; then
     [ "$resume" = go ] || fail debug-resume
 fi
 if [ -f /trace-usb ]; then
-    mount -t debugfs nodev /sys/kernel/debug || fail debugfs
     [ -r /sys/kernel/debug/usb/usbmon/0u ] || fail usbmon
     # Keep only timing, event, pipe, status and length. Never emit URB data bytes.
     awk 'NR <= 256 {print "KML_URB", $2, $3, $4, $5, ($5 == "s" ? $11 : $6); fflush()}
@@ -196,6 +204,17 @@ if [ -f /trace-usb ]; then
     stop_trace
     [ -s /transfers ] || fail usbmon-empty
     echo KML_TRACE_DONE
+fi
+if [ -f /scan-leaks ]; then
+    # Allow objects allocated by the test to reach the kernel's minimum age.
+    sleep 6
+    echo scan > "$leak" || fail kmemleak-scan
+    cat "$leak" > /leaks || fail kmemleak-read
+    if [ -s /leaks ]; then
+        head -n 100 /leaks
+        fail kmemleak-found
+    fi
+    echo KML_KMEMLEAK_CLEAN
 fi
 echo KML_CHECKS_DONE
 poweroff -f

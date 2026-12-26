@@ -6,8 +6,8 @@ import sys
 from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 
-from . import __version__, debugger, diagnostics, model, scaffold, sdk, usb
-from .project import config_path, parse
+from . import __version__, custom, debugger, diagnostics, model, scaffold, sdk, suite, usb
+from .project import config_path, parse, validate_device
 from .releases import targets
 from .runner import run
 
@@ -25,6 +25,21 @@ def arguments():
         return sub.add_parser(name, help=desc, description=desc)
 
     command("doctor", "Check the host environment and cached SDK.")
+    batch = command("suite", "Test virtual scenarios across one or more kernels.")
+    batch.add_argument("path", help="Path to the suite TOML file.")
+    selection = batch.add_mutually_exclusive_group()
+    selection.add_argument("-k", "--kernel", action="append", help="Select a kernel. Repeat for a matrix.")
+    selection.add_argument("--all-cached", action="store_true", help="Use every cached kernel offline.")
+    batch.add_argument("--offline", action="store_true", help="Only use cached tools and kernels.")
+    batch.add_argument("--kmemleak", action="store_true", help="Require a guest leak scan in every case.")
+    compare = command("compare", "Compare completed runs, kernel matrices or suites.")
+    compare.add_argument("before", help="Baseline results directory.")
+    compare.add_argument("after", help="Current results directory, receives comparison.json and comparison.html.")
+    kernel = command("kernel-build", "Build a private Linux 7.0 debug kernel for QEMU.")
+    kernel.add_argument("--name", default="debug", help="Cache name and kernel suffix (default: debug).")
+    kernel.add_argument("--config", help="Kconfig fragment to apply to the guest profile.")
+    kernel.add_argument("-j", "--jobs", default=8, type=int, help="Parallel compiler jobs (default: 8).")
+    kernel.add_argument("--offline", action="store_true", help="Use cached sources and tools.")
     analyze = command("analyze", "Rebuild the diagnostics and HTML report for a local run.")
     analyze.add_argument("directory", help="Run directory containing status.json or matrix.json.")
     gdb = command("gdb", "Attach to the current --wait-gdb guest.")
@@ -65,6 +80,7 @@ def arguments():
             group.add_argument("--model", metavar="FILE", help="Run a virtual USB scenario and require binding.")
             group.add_argument("--usb-tablet", action="store_true", help="Use QEMU's virtual USB tablet.")
             child.add_argument("--windows-bus", metavar="BUSID", help="Temporarily attach a shared Windows device.")
+            child.add_argument("--kmemleak", action="store_true", help="Scan a supported guest for memory leaks.")
             child.add_argument("--cycles", type=int, help="Run 1 to 32 async USB load and unload cycles.")
             child.add_argument("--replug", action="store_true", help="Unplug and reconnect once in the guest.")
             child.add_argument("--require-bound", action="store_true", help="Require a USB interface bound to the module.")
@@ -93,6 +109,13 @@ def main():
             print("Cached kernels:", len(sdk.cached_releases()))
         else:
             print("The first build or test will prepare the SDK.")
+    elif args.action == "suite":
+        suite.execute(config_path(args.path, base), ROOT / "runs", args.kernel,
+                      args.all_cached, args.offline, args.kmemleak)
+    elif args.action == "compare":
+        suite.compare(config_path(args.before, base), config_path(args.after, base))
+    elif args.action == "kernel-build":
+        custom.build(args.name, args.jobs, config_path(args.config, base) if args.config else None, args.offline)
     elif args.action == "analyze":
         diagnostics.regenerate(config_path(args.directory, base))
     elif args.action == "gdb":
@@ -161,21 +184,15 @@ def main():
                                model.load(config_path(args.model, base)) if args.model else None, args.cycles)
             if opts.identity and not opts.virtual and (len(releases) != 1 or args.all_cached):
                 raise ValueError("Select one kernel for physical USB tests. Use -k to override a matrix.")
+            validate_device(project, opts)
             if opts.asynchronous:
-                if project.interface:
-                    raise ValueError("Async teardown tests cannot run network interface checks.")
                 if opts.sessions > 1 and (args.break_at or args.wait_gdb):
                     raise ValueError("Use a single async cycle with GDB. Reloading changes module addresses.")
-            if opts.model and opts.model.network:
-                if not project.interface or project.interface in (".", "..", "lo"):
-                    raise ValueError("An Ethernet model requires test.interface for the USB network device.")
-                if project.module == "kmlcheck":
-                    raise ValueError("Module name kmlcheck is reserved for Ethernet tests.")
             debugger.validate(args.break_at, args.wait_gdb, len(releases))
             if args.usb_trace and not opts.identity:
                 raise ValueError("--usb-trace requires --model, --usb-tablet or --usb VID:PID.")
             project = replace(project, usb=opts, break_at=args.break_at or "", wait_gdb=args.wait_gdb,
-                              usb_trace=args.usb_trace)
+                              usb_trace=args.usb_trace, kmemleak=args.kmemleak)
         run(args.action, project, ROOT / "runs", releases, args.offline or args.all_cached)
 
 
