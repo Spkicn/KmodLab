@@ -4,9 +4,9 @@ import os
 import subprocess
 import sys
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
-from . import __version__, debugger, diagnostics, scaffold, sdk, usb
+from . import __version__, debugger, diagnostics, model, scaffold, sdk, usb
 from .project import config_path, parse
 from .releases import targets
 from .runner import run
@@ -29,6 +29,8 @@ def arguments():
     analyze.add_argument("directory", help="Run directory containing status.json or matrix.json.")
     gdb = command("gdb", "Attach to the current --wait-gdb guest.")
     gdb.add_argument("--mi", action="store_true", help="Start the GDB machine interface.")
+    validate = command("model", "Validate a virtual USB model without starting QEMU.")
+    validate.add_argument("path", help="Path to a device TOML file.")
     inventory = command("usb", "List USB devices visible in Windows and Linux without attaching them.")
     inventory.add_argument("--json", action="store_true", help="Print machine-readable inventory.")
     listing = command("kernels", "List cached kernel releases and the default selection.")
@@ -51,6 +53,7 @@ def arguments():
         child.add_argument("--offline", action="store_true", help="Use only cached tools and kernels.")
         if cmd == "setup":
             child.add_argument("--gdb", action="store_true", help="Prepare the private GDB tools.")
+            child.add_argument("--model", action="store_true", help="Cache the QEMU usb-redir backend.")
             child.add_argument("--usb", action="store_true", help="Prepare the QEMU libusb backend.")
         if cmd == "test":
             debug = child.add_mutually_exclusive_group()
@@ -59,6 +62,7 @@ def arguments():
             child.add_argument("--usb-trace", action="store_true", help="Record USB transfer metadata in the guest.")
             group = child.add_mutually_exclusive_group()
             group.add_argument("--usb", metavar="VID:PID", help="Pass one matching Linux USB device to QEMU.")
+            group.add_argument("--model", metavar="FILE", help="Run a virtual USB bulk scenario and require binding.")
             group.add_argument("--usb-tablet", action="store_true", help="Use QEMU's virtual USB tablet.")
             child.add_argument("--windows-bus", metavar="BUSID", help="Temporarily attach a shared Windows device.")
             child.add_argument("--replug", action="store_true", help="Unplug and reconnect once in the guest.")
@@ -92,6 +96,9 @@ def main():
         diagnostics.regenerate(config_path(args.directory, base))
     elif args.action == "gdb":
         debugger.client(args.mi)
+    elif args.action == "model":
+        spec = model.load(config_path(args.path, base))
+        print(f"{spec.name} ({spec.identity}): {len(spec.endpoints)} endpoints, {len(spec.steps)} steps")
     elif args.action == "usb":
         usb.inventory(args.json)
     elif args.action == "kernels":
@@ -102,17 +109,23 @@ def main():
     elif args.action == "init":
         path = scaffold.create(config_path(args.directory, base), args.template, args.name)
         print(f"Created {args.template} project: {path.parent}")
+        suffix = f' --model "{path.parent / "device.toml"}"' if args.template == "protocol" else ""
         if "KMODLAB_CALLER" in os.environ:
             config = subprocess.check_output(["wslpath", "-w", path], text=True).strip()
-            print(f'Run from the KmodLab root: .\\kmodlab.cmd test "{config}"')
+            if suffix:
+                suffix = f' --model "{PureWindowsPath(config).with_name("device.toml")}"'
+            print(f'Run from the KmodLab root: .\\kmodlab.cmd test "{config}"{suffix}')
         else:
-            print(f'Run from the KmodLab root: python3 -m kmodlab test "{path}"')
+            print(f'Run from the KmodLab root: python3 -m kmodlab test "{path}"{suffix}')
     elif args.action == "setup":
         for release in targets(args.kernel, ()):
             print("SDK ready for Linux", sdk.setup(release, args.offline))
         if args.gdb:
             tools, env = sdk.debugger(args.offline)
             subprocess.run(tools + ["-batch", "-ex", "show version"], env=env, check=True)
+        if args.model:
+            sdk.enable_usb(sdk.environment(), args.offline, model=True)
+            print("QEMU USB model backend ready.")
         if args.usb:
             sdk.enable_usb(sdk.environment(), args.offline)
             print("QEMU USB host backend ready.")
@@ -127,12 +140,13 @@ def main():
             releases = targets(args.kernel, project.releases)
         if args.action == "test":
             opts = usb.Options(args.usb or "", args.windows_bus or "", args.usb_tablet,
-                               args.replug, args.require_bound, args.live)
-            if opts.identity and not opts.tablet and (len(releases) != 1 or args.all_cached):
+                               args.replug, args.require_bound, args.live,
+                               model.load(config_path(args.model, base)) if args.model else None)
+            if opts.identity and not opts.virtual and (len(releases) != 1 or args.all_cached):
                 raise ValueError("Select one kernel for physical USB tests. Use -k to override a matrix.")
             debugger.validate(args.break_at, args.wait_gdb, len(releases))
             if args.usb_trace and not opts.identity:
-                raise ValueError("--usb-trace requires --usb-tablet or --usb VID:PID.")
+                raise ValueError("--usb-trace requires --model, --usb-tablet or --usb VID:PID.")
             project = replace(project, usb=opts, break_at=args.break_at or "", wait_gdb=args.wait_gdb,
                               usb_trace=args.usb_trace)
         run(args.action, project, ROOT / "runs", releases, args.offline or args.all_cached)

@@ -130,6 +130,8 @@ def run_one(action, project, out, release, offline):
         status["kernel"] = release
 
     def save():
+        if (out / "protocol.json").is_file():
+            status["protocol"] = json.loads((out / "protocol.json").read_text())
         save_json(out / "status.json", status)
         if status["status"] in ("passed", "failed"):
             try:
@@ -155,12 +157,14 @@ def run_one(action, project, out, release, offline):
                 order = initramfs(project, ko, work, version, env)
                 opts = project.usb
                 if opts.identity:
-                    status["usb"] = {"identity": opts.identity, "virtual": opts.tablet,
+                    status["usb"] = {"identity": opts.identity, "virtual": opts.virtual,
                                      "replug": opts.replug, "require_bound": opts.require_bound}
                 status.update(stage="usb" if opts.identity else "boot", modules=order)
                 save()
                 print("Guest module load order: " + " -> ".join(order), flush=True)
-                if opts.identity and not opts.tablet:
+                if opts.model:
+                    sdk.enable_usb(env, offline, model=True)
+                elif opts.identity and not opts.virtual:
                     sdk.enable_usb(env, offline)
                 debug = None
                 if project.break_at or project.wait_gdb:

@@ -20,6 +20,7 @@ class CliTests(unittest.TestCase):
             ("analyze", "HTML report"),
             ("gdb", "--wait-gdb"),
             ("usb", "USB devices"),
+            ("model", "virtual USB model"),
             ("kernels", "default selection"),
             ("use", "cached kernel"),
             ("init", "new directory"),
@@ -33,6 +34,22 @@ class CliTests(unittest.TestCase):
                 self.assertIn(phrase, " ".join(result.stdout.split()))
                 if command in ("build", "test"):
                     self.assertIn("examples/vnet/kmodlab.toml", result.stdout)
+
+    def test_validate_model_without_booting(self):
+        result = self.invoke("model", "examples/protocol/device.toml")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("f055:0005", result.stdout)
+        self.assertIn("2 endpoints, 4 steps", result.stdout)
+        self.assertNotIn("Results:", result.stdout)
+
+    def test_model_conflicts_before_setup(self):
+        for extra, code in [(("--usb-tablet",), 2), (("--usb", "1234:abcd"), 2),
+                            (("--windows-bus", "1-2"), 1)]:
+            with self.subTest(extra=extra):
+                result = self.invoke("test", "--model", "examples/protocol/device.toml", *extra)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertIn("model", result.stderr)
+                self.assertNotIn("Results:", result.stdout)
 
     def test_matrix_selectors_are_exclusive(self):
         result = self.invoke("test", "-k", "7.0.0-34-generic", "--all-cached")

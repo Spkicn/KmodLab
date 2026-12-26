@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Describe a high-speed virtual USB device and ordered bulk requests in TOML. Validate with `model FILE`, cache dependencies with `setup --model` and run with `test --model FILE`.
+- Check exact OUT bytes, return short IN replies, inject stalls and track endpoint recovery across reconnects. Model tests require driver binding and support kernel matrices, GDB and usbmon.
+- Save a metadata-only transcript in `protocol.json` and display matched steps, cleared stalls and failure offsets in offline reports.
+- Add the `protocol` template, a Linux driver, three scenarios, a VS Code recovery task and manual CI checks.
+
 ## 0.4.0
 
 - Stop once at a driver callback with `test --break-at FUNCTION`, or attach interactively through `test --wait-gdb` and `gdb`.

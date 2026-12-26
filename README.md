@@ -4,7 +4,7 @@ Build an out-of-tree Linux kernel module on Windows with WSL2, then load it in a
 
 The [sample Ethernet driver](examples/vnet/) creates a virtual interface called `lab0`. KmodLab checks that the interface exists, brings it up, and brings it back down. You can run the example on one computer without a physical adapter, vendor firmware, or a remote server.
 
-**Version 0.4.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
+**Version 0.5.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
 
 ## Run the example
 
@@ -66,6 +66,18 @@ KmodLab loads the module in QEMU, maps its live sections, and stops once when th
 
 Open `report.html` in the run directory for the result, source locations, and guest checkpoints. Reports work offline. See the [debugging guide](docs/debugging.md) for interactive GDB, the VS Code launch configuration, USB transfer traces, and analysis of saved runs.
 
+## Test a USB protocol without hardware
+
+The [protocol example](examples/protocol/) pairs a Linux driver with a virtual USB device. Edit a TOML file to specify what the driver should send and how the device should respond.
+
+```powershell
+.\kmodlab.cmd model examples/protocol/device.toml
+.\kmodlab.cmd test examples/protocol/kmodlab.toml --model examples/protocol/device.toml
+.\kmodlab.cmd test examples/protocol/kmodlab.toml --model examples/protocol/recovery.toml --replug --usb-trace
+```
+
+The recovery test stalls a read and checks that the driver clears the halt and retries after each connection. Open `report.html` to inspect all ten transfers. The [model guide](docs/models.md) covers the file format, offline setup and a deliberately wrong request that should fail at a specific byte.
+
 ## Test USB hotplug without hardware
 
 Run the [USB example](examples/usb/) with a simulated tablet. KmodLab loads the test module, attaches the tablet, checks that the module owns an interface, then removes the tablet and repeats the binding check after reconnecting it.
@@ -91,6 +103,7 @@ From the repository root, create a project in a **new** directory. The Windows l
 | --- | --- |
 | `minimal` (default) | Load a small kernel module and confirm it appears in `/proc/modules`. |
 | `vnet` | Register a virtual Ethernet device and exercise its link state. |
+| `protocol` | Exercise a synthetic USB bulk protocol with `--model PATH/device.toml`. Includes recovery and mismatch scenarios. |
 | `usb` | Register a USB driver with an empty ID table and verify its sysfs entry. No hardware is attached. |
 
 Each project includes C source, a Kbuild file, a TOML configuration, and Git ignore rules. `init` refuses to overwrite existing directories. The module name defaults to the directory name with hyphens replaced by underscores. Use `--name demo_net` to specify a different C identifier.
@@ -131,6 +144,7 @@ This checks that the module builds and loads. Add sysfs or interface checks if t
 
 | Command | What it does |
 | --- | --- |
+| `model FILE` | Validates a virtual USB scenario without starting QEMU. |
 | `usb [--json]` | Lists Windows devices through usbipd-win and Linux devices through sysfs. |
 | `gdb` | Attaches to a test started with `--wait-gdb`. |
 | `analyze DIR` | Rebuilds diagnostic files and reports for a completed run or matrix. |
@@ -138,7 +152,7 @@ This checks that the module builds and loads. Add sysfs or interface checks if t
 | `init DIR [--template TYPE]` | Creates a project without modifying existing directories. |
 | `kernels [--available]` | Lists cached releases, the default, and optionally the releases in local APT indexes. |
 | `use RELEASE` | Sets the default guest kernel for the current Linux user. |
-| `setup [--usb] [--gdb]` | Prepares the SDK, optionally including physical USB passthrough and GDB. |
+| `setup [--model] [--usb] [--gdb]` | Prepares the SDK and optional virtual USB, physical USB or GDB dependencies. |
 | `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
 | `test [config]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 

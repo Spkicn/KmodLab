@@ -71,7 +71,7 @@ The guest loads `usbmon` before hotplug and samples up to 256 events from all gu
 | `status` | Status from usbmon. A lowercase `s` identifies a control setup packet. A pending submission may have negative status. |
 | `length` | Requested or completed byte count, depending on the event. |
 
-USB tracing requires `--usb-tablet` or explicit [physical USB selection](usb.md). A hard crash before the capture is flushed can leave no transfer records. Raw kernel and debugger logs may still include device identifiers, addresses, and local paths. Inspect artifacts before sharing.
+USB tracing requires a [virtual model](models.md), `--usb-tablet` or explicit [physical USB selection](usb.md). A hard crash before the capture is flushed can leave no transfer records. Raw kernel and debugger logs may still include device identifiers, addresses, and local paths. Inspect artifacts before sharing.
 
 ## Read or regenerate a report
 
@@ -82,6 +82,7 @@ Open `report.html` in the results directory. The report works offline. Expand th
 | `status.json` | Authoritative run status, kernel, last stage, and module digest when available. |
 | `diagnostics.json` | Checkpoints, warning or failure lines, source locations, and trace counts. |
 | `gdb.log` | Automatic breakpoint transcript, when requested. |
+| `protocol.json` | Matched bulk steps and endpoint recovery events for model tests. |
 | `usb-trace.csv` | Captured USB metadata when records are available. |
 | `serial.log` | Guest console output and kernel messages. |
 

@@ -6,8 +6,9 @@ import selectors
 import socket
 import subprocess
 import time
+from contextlib import ExitStack
 
-from . import usb
+from . import redir, usb
 
 
 class Monitor:
@@ -57,16 +58,31 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
     deadline = time.monotonic() + timeout
     monitor = None
     state = "initial"
-    with log.open("wb") as writer, selectors.DefaultSelector() as selector, socket.socket(socket.AF_UNIX) as sock:
+    with ExitStack() as stack:
+        writer = stack.enter_context(log.open("wb"))
+        selector = stack.enter_context(selectors.DefaultSelector())
+        sock = stack.enter_context(socket.socket(socket.AF_UNIX))
+        backend = None
+        if options.model:
+            backend = redir.Backend(options.model, work, log.parent)
+            stack.callback(backend.close)
+            cmd += ["-chardev", f"socket,id=model,path={backend.path}"]
         proc = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE if debug else subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         pending = b""
         try:
             selector.register(proc.stdout, selectors.EVENT_READ)
+            if backend:
+                backend.connect(selector)
             while True:
                 remaining = deadline - time.monotonic()
-                if remaining <= 0 or not selector.select(remaining):
+                ready = selector.select(max(remaining, 0))
+                if remaining <= 0 or not ready:
                     raise RuntimeError(f"Guest timed out after {timeout} seconds. See serial.log.")
+                if backend and any(key.fileobj is backend.stream for key, _ in ready):
+                    backend.read(selector)
+                    if not any(key.fileobj is proc.stdout for key, _ in ready):
+                        continue
                 chunk = os.read(proc.stdout.fileno(), 65536)
                 if not chunk:
                     proc.wait(timeout=max(0.1, deadline - time.monotonic()))
@@ -87,23 +103,38 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                     if line == "KML_USB_READY" and state == "initial":
                         sock.connect(str(endpoint))
                         monitor = Monitor(sock)
-                        if not options.tablet and usb.wait_device(options.identity, 0) != device:
+                        if not options.virtual and usb.wait_device(options.identity, 0) != device:
                             raise RuntimeError("USB device changed while the guest was booting.")
                         monitor.command("device_add", **usb.qemu_device(options, device))
                         state = "connected"
                     elif options.replug and line == "KML_USB_REMOVE" and state == "connected":
-                        monitor.remove()
+                        if backend:
+                            backend.remove()
+                        else:
+                            monitor.remove()
                         state = "removed"
                     elif options.replug and line == "KML_USB_ABSENT" and state == "removed":
-                        if not options.tablet:
+                        if backend:
+                            backend.plug()
+                            state = "reconnected"
+                            continue
+                        if not options.virtual:
                             current = usb.wait_device(options.identity, min(5, remaining))
                             if current.port != device.port:
                                 raise RuntimeError("USB port changed during reconnect.")
                             device = current
                         monitor.command("device_add", **usb.qemu_device(options, device))
                         state = "reconnected"
+            if backend and not proc.returncode:
+                backend.replay.complete()
+                if backend.replay.cycle != 1 + int(options.replug):
+                    raise RuntimeError("Incorrect number of protocol sessions.")
             if proc.returncode:
                 raise RuntimeError(f"QEMU exited with status {proc.returncode}. See serial.log.")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            if backend and not backend.replay.error:
+                backend.replay.error = str(exc)
+            raise
         finally:
             if monitor:
                 monitor.stream.close()

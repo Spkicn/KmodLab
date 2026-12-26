@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import sdk
+from .model import Model
 
 SYSFS = Path("/sys/bus/usb/devices")
 TABLET = "0627:0001"
@@ -25,9 +26,19 @@ class Options:
     replug: bool = False
     require_bound: bool = False
     live: bool = False
+    model: Model | None = None
+
+    @property
+    def virtual(self):
+        return self.tablet or self.model is not None
 
     def __post_init__(self):
-        if self.tablet:
+        if self.model:
+            if self.identity or self.tablet or self.busid:
+                raise ValueError("A USB model cannot be combined with another device.")
+            object.__setattr__(self, "identity", self.model.identity)
+            object.__setattr__(self, "require_bound", True)
+        elif self.tablet:
             if self.identity or self.busid:
                 raise ValueError("Choose a virtual tablet or one physical USB device.")
             object.__setattr__(self, "identity", TABLET)
@@ -36,7 +47,7 @@ class Options:
                 raise ValueError("Use an exact USB identifier in VID:PID format.")
             object.__setattr__(self, "identity", self.identity.lower())
         elif self.busid or self.replug or self.require_bound:
-            raise ValueError("Specify --usb VID:PID or --usb-tablet for USB checks.")
+            raise ValueError("Specify --usb VID:PID, --usb-tablet or --model FILE for USB checks.")
         if self.busid and not re.fullmatch(r"[0-9]+-[0-9]+", self.busid):
             raise ValueError("Use a Windows bus ID such as 1-9.")
 
@@ -158,7 +169,7 @@ def wait_device(identity, wait=10):
 
 @contextmanager
 def attachment(opts):
-    if not opts.identity or opts.tablet:
+    if not opts.identity or opts.virtual:
         yield None
         return
     with (sdk.CACHE / "usb.lock").open("a") as lock:
@@ -208,6 +219,8 @@ def detach_owned(exe, opts, share):
 
 def qemu_device(opts, device):
     args = {"id": "kmlusb", "bus": "xhci.0", "port": "1"}
+    if opts.model:
+        return dict(args, driver="usb-redir", chardev="model", **{"msos-desc": False})
     if opts.tablet:
         return dict(args, driver="usb-tablet")
     if device is None or device.identity != opts.identity:

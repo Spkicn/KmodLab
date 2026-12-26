@@ -29,6 +29,27 @@ jobs:
         run: python3 -m kmodlab test --break-at lab_open
       - name: Verify the virtual USB driver before and after hotplug
         run: python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --offline
+      - name: Test virtual USB protocol and endpoint recovery
+        run: |
+          python3 -m kmodlab setup --model
+          python3 -m kmodlab init demo-protocol --template protocol
+          python3 -m kmodlab model demo-protocol/device.toml
+          python3 -m kmodlab test demo-protocol/kmodlab.toml --model demo-protocol/device.toml --offline
+          python3 -m kmodlab test examples/protocol/kmodlab.toml --model examples/protocol/recovery.toml --replug --usb-trace --offline
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(next(Path("runs").glob("labproto-*/protocol.json")).read_text())
+          assert len(data["transfers"]) == 10
+          assert [r["cycle"] for r in data["clear_halt"]] == [1, 2]
+          PY
+      - name: Confirm an incorrect OUT request fails at the expected byte
+        run: |
+          result=0
+          python3 -m kmodlab test examples/protocol/kmodlab.toml --model examples/protocol/mismatch.toml --offline > mismatch.log 2>&1 || result=$?
+          cat mismatch.log
+          test "$result" = 1
+          grep -F "Cycle 1, step 3: Request status: OUT mismatch at byte 1" mismatch.log
       - name: Test generated projects offline
         run: |
           for template in minimal usb vnet; do
@@ -45,4 +66,5 @@ jobs:
             runs/**/matrix.json
             runs/**/report.html
             runs/**/diagnostics.json
+            runs/**/protocol.json
             runs/**/usb-trace.csv

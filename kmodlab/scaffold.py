@@ -8,6 +8,7 @@ TEMPLATES = {
     "minimal": HERE / "templates/minimal.c",
     "vnet": HERE.parent / "examples/vnet/labnet.c",
     "usb": HERE / "templates/usb.c",
+    "protocol": HERE.parent / "examples/protocol/labproto.c",
 }
 
 
@@ -29,6 +30,10 @@ def create(directory, template, name=None):
         "kmodlab.toml": config,
         ".gitignore": "*.ko\n*.o\n*.mod\n*.mod.c\n.*.cmd\nModule.symvers\nmodules.order\n",
     }
+    if template == "protocol":
+        for scenario in ("device", "recovery", "mismatch"):
+            filename = scenario + ".toml"
+            files[filename] = (TEMPLATES[template].parent / filename).read_text()
     try:
         directory.mkdir(parents=True)
     except FileExistsError:

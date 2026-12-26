@@ -1,6 +1,6 @@
 # USB testing and recovery
 
-KmodLab v0.3 can hotplug a QEMU tablet or pass one physical USB device into a disposable Linux guest. Start with the tablet to test the framework without changing host hardware.
+Use a QEMU tablet for hotplug checks, a [virtual USB model](models.md) for scripted bulk transfers, or explicit passthrough for one physical device. The virtual options work without hardware or usbipd-win.
 
 ## Virtual hotplug
 
@@ -96,7 +96,7 @@ Add `--usb-trace` to a USB test to collect up to 256 guest usbmon events without
 
 ## Reconnection, reports, and limits
 
-- `--replug` performs one guest-side unplug and reconnect. The runner waits for QEMU's deletion event and for sysfs to show that the device disappeared. It then looks for the same VID:PID on the same Linux port and adds the device again. This does not cut USB power, follow a change of product ID, or automatically recover a lost Windows connection.
+- `--replug` performs one guest-side unplug and reconnect. With a model the backend disconnects, waits for guest removal and starts a new scenario session. With physical passthrough the runner waits for QEMU's deletion event and for sysfs to show that the device disappeared. It then looks for the same VID:PID on the same Linux port and adds the device again. This does not cut USB power, follow a change of product ID, or automatically recover a lost Windows connection.
 - `--live` displays kernel output while the guest runs. Each run keeps the raw `serial.log`. It can contain physical device serial numbers. Redact identifiers before sharing logs. The successful run's `status.json` contains a compact USB event list and the requested checks.
 - Allow enough time in `test.timeout` for boot, enumeration, and optional replug. The guest waits up to about 15 seconds for enumeration, 15 seconds for binding, and 10 seconds for removal. The overall guest timeout still applies.
 - If a run exits unexpectedly, check `usbipd list`. If your device is still attached, use `usbipd detach --busid 1-3` with the correct bus ID. Confirm the device identity before acting. A forcibly terminated process or a WSL shutdown can prevent automatic cleanup.

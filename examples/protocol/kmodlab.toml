@@ -1,0 +1,6 @@
+[module]
+name = "labproto"
+
+[test]
+alias_prefix = "usb:vF055p0005"
+sysfs = ["/sys/bus/usb/drivers/labproto"]

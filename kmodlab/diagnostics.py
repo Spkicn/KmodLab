@@ -91,6 +91,12 @@ def analyze(folder, status):
             writer.writerows(rows)
     evidence = {"events": events, "issues": issues, "frames": [], "breakpoints": hits,
                 "usb_records": len(rows), "usb_limit_reached": len(rows) == 256}
+    if replay := status.get("protocol"):
+        evidence["protocol"] = {
+            "model": replay["model"], "cycles": replay["cycles"],
+            "matched": len(replay["transfers"]), "cleared": len(replay["clear_halt"]),
+            "error": replay["error"],
+        }
     stack = list(frames(serial, module))
     requests = stack + [(hit, 0) for hit in hits]
     ko = folder / (module + ".ko")

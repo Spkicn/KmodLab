@@ -1,0 +1,24 @@
+[device]
+name = "KmodLab intentional mismatch"
+id = "f055:0005"
+endpoints = [0x01, 0x82]
+
+[[step]]
+label = "Hello"
+endpoint = 0x01
+data = "48 45 4c 4c 4f"
+
+[[step]]
+label = "Ready"
+endpoint = 0x82
+data = "52 45 41 44 59"
+
+[[step]]
+label = "Request status"
+endpoint = 0x01
+data = "10 02"
+
+[[step]]
+label = "Status reply"
+endpoint = 0x82
+data = "90 01 00 2a"

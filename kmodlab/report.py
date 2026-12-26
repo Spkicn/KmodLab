@@ -51,6 +51,25 @@ def transfers(rows):
     <th>Bytes</th></tr></thead><tbody>{records}</tbody></table></div></details></section>"""
 
 
+def protocol(data):
+    cleared = {(r["cycle"], r.get("stall_step", r["after_step"])) for r in data.get("clear_halt", [])}
+    rows = []
+    for event in data["transfers"]:
+        key = (event["cycle"], event["step"])
+        result = event["result"].upper()
+        if key in cleared:
+            result += " / CLEARED"
+        cells = (f"{key[0]}.{key[1]}", event["label"], event["endpoint"], event["direction"],
+                 event["requested"], event["bytes"], result)
+        rows.append("<tr>" + "".join(f"<td>{e(value)}</td>" for value in cells) + "</tr>")
+    return f"""<section><h2>Protocol replay</h2>
+    <p>{e(data['model'])} &nbsp; / &nbsp; {e(data['id'])} &nbsp; / &nbsp;
+    {e(data['cycles'])} session(s), {len(rows)} matched transfers</p>
+    <div class="scroll"><table><thead><tr><th>Step</th><th>Operation</th><th>Pipe</th>
+    <th>Flow</th><th>Requested</th><th>Bytes</th><th>Result</th></tr></thead>
+    <tbody>{''.join(rows)}</tbody></table></div></section>"""
+
+
 def render(folder, status, data, rows):
     state = status["status"]
     body = metrics([("Final stage", status["stage"]), ("Modules", len(status.get("modules", []))),
@@ -60,6 +79,8 @@ def render(folder, status, data, rows):
         issues = "".join(f'<li>{source} line {i["line"]} &nbsp; {e(i["message"])}</li>' for i in data["issues"])
         body += f'<section class="failure"><h2>Failure details</h2><code>{e(status.get("error",""))}</code>'
         body += f"<ul>{issues}</ul></section>"
+    if status.get("protocol"):
+        body += protocol(status["protocol"])
     if data["frames"]:
         body += '<section><h2>Source locations</h2>'
         if data.get("symbol_warning"):
