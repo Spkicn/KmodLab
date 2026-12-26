@@ -5,7 +5,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import async_usb, firmware, parameters
+from . import async_usb, firmware, parameters, wifi
 from .diagnostics import FAULT
 from .releases import check_release
 from .usb import Options
@@ -28,6 +28,8 @@ class Project:
     firmware: tuple[tuple[str, str], ...] = ()
     firmware_dir: Path | None = None
     usb_ready: str = ""
+    wifi_lab: bool = False
+    wifi_fault: str = ""
     params: tuple[tuple[str, str], ...] = ()
 
     @property
@@ -158,12 +160,16 @@ def validate_log(log, version, project, modules):
         markers.extend(f"KML_EXISTS {p}" for p in project.sysfs)
     if project.interface and not net:
         markers.append("KML_LINK_CYCLE " + project.interface)
+    if project.wifi_lab:
+        markers.extend(wifi.MARKERS)
     if project.kmemleak:
         markers.append("KML_KMEMLEAK_CLEAN")
     markers.append("KML_CHECKS_DONE")
     fault = FAULT.search(log)
     if fault:
         raise RuntimeError(f"Guest failure: {fault[0]}")
+    if project.wifi_lab:
+        wifi.validate(log, project.wifi_fault)
     if project.usb.asynchronous:
         async_usb.validate(project.usb.model.batch, project.usb.sessions, log)
     if net:

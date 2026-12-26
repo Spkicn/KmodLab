@@ -17,6 +17,7 @@ Run the following commands from the repository root on Linux or in WSL2. The uni
 ```bash
 python3 -m unittest discover -s tests -v
 sh -n kmodlab/init.sh
+sh -n kmodlab/wifi.sh
 ```
 
 To exercise the full build and guest lifecycle, use the [supported Ubuntu environment](README.md#run-the-example).
@@ -34,6 +35,8 @@ python3 -m kmodlab test examples/vnet/failure.local.toml
 Expect a nonzero exit code. In the new run directory, check that `status.json` records `failed` at the `boot` stage and names the missing path. Git ignores files ending in `.local.toml`.
 
 For [firmware changes](docs/firmware.md), run `python3 -m kmodlab test examples/firmware/kmodlab.toml --firmware-dir examples/firmware/files`. Check the kernel loader message in `serial.log` and verify that changing the fixture in a temporary copy fails at stage `firmware`.
+
+For [Wi-Fi lab](docs/wifi.md) changes, run `python3 -m kmodlab setup --wifi`, then `python3 -m kmodlab wifi --offline`. Repeat with `--fault no-dhcp`. Check for a nonzero exit, successful association and `KML_FAIL wifi-dhcp`.
 
 For USB or guest-supervision changes, run the virtual fixture as well.
 

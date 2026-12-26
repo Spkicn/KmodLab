@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 beta
+
+- Run an isolated [Wi-Fi lab](docs/wifi.md) in QEMU with two simulated radios, a guest access point and a separate station namespace.
+- Verify scanning, association, DHCP, the selected interface, three large ICMP replies and disconnect. Disable the DHCP server to reproduce a failure after association.
+- Cache guest tools for offline runs, select multiple kernels, review wireless checkpoints in HTML and JSON and compare fault settings across runs.
+
 ## 0.11.0 beta
 
 - Configure target parameters in TOML or override them per run. Check declared names and verify guest sysfs values at every load. Compare requested settings across runs.

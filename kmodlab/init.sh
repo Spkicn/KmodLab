@@ -234,6 +234,7 @@ if [ -f /usb-check ]; then
     fi
 fi
 if [ ! -f /async-cycles ]; then check_paths; fi
+if [ -f /wifi.sh ]; then . /wifi.sh || fail wifi-lab; fi
 if [ ! -f /ethernet ] && read -r iface < /interface; then
     ip link set dev "$iface" up || fail link-up
     ip link show dev "$iface" || fail link-show

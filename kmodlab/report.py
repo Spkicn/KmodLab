@@ -5,6 +5,7 @@ from html import escape
 from pathlib import Path
 
 from .ethernet import COUNTERS
+from .wifi import STEPS
 from .releases import check_release
 
 
@@ -164,6 +165,23 @@ def render(folder, status, data, rows):
     body = facts([("Stage", status["stage"]), ("Modules", len(status.get("modules", []))),
                   ("Breakpoints hit", len(data["breakpoints"])), ("USB events", len(rows))])
     body += findings(status, data)
+    if wireless := status.get("wifi"):
+        labels = ("Radio isolation", "Access point", "Scan", "Association", "DHCP lease",
+                  "Three ICMP replies", "Disconnect")
+        checks = []
+        for step, label in zip(STEPS, labels):
+            observed = step in wireless["completed"]
+            if step == "PING":
+                observed = observed and sorted(wireless["reply_sequences"]) == [0, 1, 2]
+            result = "Confirmed" if observed else "Unconfirmed"
+            tone = "ok" if observed else "muted"
+            checks.append(f'<li>{label} <span class="{tone}">{result}</span></li>')
+        body += "<section><h2>Simulated Wi-Fi</h2>"
+        body += "<p>Two mac80211_hwsim radios in separate guest network namespaces. No physical adapter.</p>"
+        body += facts([("Station", wireless["station"]), ("Access point", wireless["access_point"]),
+                       ("ICMP replies", len(wireless["reply_sequences"])),
+                       ("Injected fault", wireless["fault"] or "none")])
+        body += "<ol>" + "".join(checks) + "</ol></section>"
     if lifecycle := status.get("usb", {}).get("lifecycle"):
         steps = "".join(f"<li>{e(step)}</li>" for step in lifecycle)
         body += f"<section><h2>Physical USB lifecycle</h2><ol>{steps}</ol></section>"
@@ -206,8 +224,10 @@ def render(folder, status, data, rows):
         body += f'<section><h2>Guest checkpoints</h2><ol>{items}</ol></section>'
     if status.get("sha256"):
         body += f'<footer>Module SHA-256 <code>{e(status["sha256"])}</code></footer>'
-    page(folder, status["module"] + ".ko", status["status"],
-         f"Linux {status.get('kernel', 'undetermined')}", body, kind="Module " + status["action"])
+    title = "Wi-Fi lab" if status.get("wifi") else status["module"] + ".ko"
+    page(folder, title, status["status"],
+         f"Linux {status.get('kernel', 'undetermined')}", body,
+         kind="Wireless test" if status.get("wifi") else "Module " + status["action"])
 
 
 def matrix(folder, data):

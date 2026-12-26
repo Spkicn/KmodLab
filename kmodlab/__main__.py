@@ -6,8 +6,8 @@ import sys
 from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 
-from . import __version__, custom, debugger, diagnostics, model, parameters, scaffold, sdk, suite, usb
-from .project import config_path, parse, validate_device
+from . import __version__, custom, debugger, diagnostics, model, parameters, scaffold, sdk, suite, usb, wifi
+from .project import Project, config_path, parse, validate_device
 from .releases import targets
 from .runner import run
 
@@ -25,6 +25,11 @@ def arguments():
         return sub.add_parser(name, help=desc, description=desc)
 
     command("doctor", "Check the host environment and cached SDK.")
+    lab = command("wifi", "Run isolated Wi-Fi scan, association, DHCP and ping on two simulated radios.")
+    lab.add_argument("-k", "--kernel", action="append", help="Select a guest kernel. Repeat for a matrix.")
+    lab.add_argument("--fault", choices=["no-dhcp"], default="",
+                     help="Disable the guest DHCP server to exercise an expected nonzero exit.")
+    lab.add_argument("--offline", action="store_true", help="Use only cached tools and kernels.")
     batch = command("suite", "Test virtual scenarios across one or more kernels.")
     batch.add_argument("path", help="Path to the suite TOML file.")
     selection = batch.add_mutually_exclusive_group()
@@ -69,6 +74,7 @@ def arguments():
                                help="Select an exact release. Repeat to run multiple kernels.")
         child.add_argument("--offline", action="store_true", help="Use only cached tools and kernels.")
         if cmd == "setup":
+            child.add_argument("--wifi", action="store_true", help="Cache isolated Wi-Fi guest tools.")
             child.add_argument("--gdb", action="store_true", help="Prepare the private GDB tools.")
             child.add_argument("--model", action="store_true", help="Cache the QEMU usb-redir backend.")
             child.add_argument("--usb", action="store_true", help="Prepare the QEMU libusb backend.")
@@ -115,6 +121,9 @@ def main():
             print("Cached kernels:", len(sdk.cached_releases()))
         else:
             print("The first build or test will prepare the SDK.")
+    elif args.action == "wifi":
+        lab = Project(ROOT, wifi.MODULE, timeout=120, wifi_lab=True, wifi_fault=args.fault)
+        run("wifi", lab, ROOT / "runs", targets(args.kernel, ()), args.offline)
     elif args.action == "suite":
         suite.execute(config_path(args.path, base), ROOT / "runs", args.kernel,
                       args.all_cached, args.offline, args.kmemleak)
@@ -173,7 +182,13 @@ def main():
             print(f'Run from the KmodLab root: python3 -m kmodlab test "{path}"{suffix}')
     elif args.action == "setup":
         for release in targets(args.kernel, ()):
-            print("SDK ready for Linux", sdk.setup(release, args.offline))
+            version = sdk.setup(release, args.offline)
+            print("SDK ready for Linux", version)
+            if args.wifi:
+                wifi.check_kernel(version)
+        if args.wifi:
+            wifi.setup(args.offline)
+            print("Wi-Fi guest tools ready.")
         if args.gdb:
             tools, env = sdk.debugger(args.offline)
             subprocess.run(tools + ["-batch", "-ex", "show version"], env=env, check=True)

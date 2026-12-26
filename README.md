@@ -1,13 +1,13 @@
 # <img src="docs/assets/mark.svg" width="36" height="36" alt=""> KmodLab
 
-[![Version 0.11.0 beta](docs/assets/version.svg)](CHANGELOG.md)
+[![Version 0.12.0 beta](docs/assets/version.svg)](CHANGELOG.md)
 [![License GPL-2.0-only](docs/assets/license.svg)](LICENSE)
 
 Build and debug Linux kernel modules on Windows with WSL2 or on Ubuntu. KmodLab compiles your driver against a selected kernel, boots that kernel in a disposable QEMU guest and saves the results locally.
 
 You can exercise USB callbacks, send Ethernet frames and reproduce a disconnect during a pending read on one computer. The bundled examples need no physical adapter or remote server.
 
-[Quick start](#run-the-example) | [Bring your driver](#test-your-own-driver) | [USB examples](docs/examples.md) | [Debugging](docs/debugging.md) | [Regression tests](docs/quality.md)
+[Quick start](#run-the-example) | [Bring your driver](#test-your-own-driver) | [Wi-Fi lab](docs/wifi.md) | [USB examples](docs/examples.md) | [Debugging](docs/debugging.md) | [Regression tests](docs/quality.md)
 
 ## Run the example
 
@@ -156,6 +156,15 @@ Pass the configuration file to the launcher.
 
 This checks that the module builds and loads. Add sysfs or interface checks if the driver exposes those resources without physical hardware. See the [configuration and troubleshooting guide](docs/usage.md) for details.
 
+## Run a Wi-Fi lab without hardware
+
+```powershell
+.\kmodlab.cmd setup --wifi
+.\kmodlab.cmd wifi --offline
+```
+
+Two simulated radios in separate guest network namespaces exercise scanning, association, DHCP, three large pings and disconnect. Read the [Wi-Fi lab guide](docs/wifi.md) for kernel requirements and a deliberate DHCP failure. This tests the guest wireless stack independently of your driver.
+
 ## Verify module settings
 
 Set [module parameters](docs/usage.md#verify-module-parameters) in TOML or override them per test. The guest checks the actual values in sysfs before USB hotplug. Try the emulated tablet with the following command.
@@ -178,6 +187,7 @@ For physical devices, use the [read-only USB check](docs/usb.md#physical-devices
 
 | Command | What it does |
 | --- | --- |
+| `wifi [-k RELEASE] [--offline] [--fault no-dhcp]` | Tests an isolated access point and station with mac80211_hwsim. |
 | `kernel-build [--name NAME] [--config FILE] [-j JOBS]` | Builds a private Linux 7.0 guest and matching Kbuild tree. |
 | `suite FILE [--all-cached] [--kmemleak]` | Tests virtual scenarios across selected kernels. |
 | `compare BEFORE AFTER` | Compares saved results and writes a report under AFTER. |
@@ -190,7 +200,7 @@ For physical devices, use the [read-only USB check](docs/usb.md#physical-devices
 | `init DIR [--template TYPE]` | Creates a project without modifying existing directories. |
 | `kernels [--available]` | Lists cached releases, the default, and optionally the releases in local APT indexes. |
 | `use RELEASE` | Sets the default guest kernel for the current Linux user. |
-| `setup [--model] [--usb] [--gdb]` | Prepares the SDK and optional virtual USB, physical USB or GDB dependencies. |
+| `setup [--wifi] [--model] [--usb] [--gdb]` | Prepares the SDK and optional Wi-Fi, virtual USB, physical USB or GDB dependencies. |
 | `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
 | `test [config] [--param NAME=VALUE] [--firmware-dir DIR] [--kmemleak]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 

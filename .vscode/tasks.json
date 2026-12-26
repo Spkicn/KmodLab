@@ -21,6 +21,15 @@
       "problemMatcher": []
     },
     {
+      "label": "KmodLab: Run the isolated Wi-Fi lab",
+      "type": "shell",
+      "command": "python3 -m kmodlab wifi",
+      "windows": { "command": ".\\kmodlab.cmd wifi" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
       "label": "KmodLab: Run the regression suite",
       "type": "shell",
       "command": "python3 -m kmodlab suite examples/regression.toml --all-cached",

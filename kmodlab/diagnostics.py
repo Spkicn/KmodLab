@@ -106,6 +106,9 @@ def analyze(folder, status):
         if "KML_FAIL kmemleak-found" in lines:
             scan = "suspected leaks"
         evidence["kmemleak_scan"] = scan
+    if wireless := status.get("wifi"):
+        evidence["wifi"] = wireless
+        (folder / "wifi.json").write_text(json.dumps(wireless, indent=2) + "\n")
     if audit := status.get("async"):
         evidence["async"] = audit
         (folder / "async.json").write_text(json.dumps(audit, indent=2) + "\n")

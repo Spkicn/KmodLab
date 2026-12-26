@@ -144,7 +144,8 @@ def results(folder):
             raise ValueError("Invalid result row.")
         label = case_id(row.get("case")) if filename == "suite.json" else ""
         key = (label, row.get("module"), row.get("action"), row.get("kernel", "unknown"))
-        if not all(isinstance(part, str) and part for part in key[1:]) or not isinstance(row.get("protocol", {}), dict):
+        if (not all(isinstance(part, str) and part for part in key[1:])
+                or not all(isinstance(row.get(k, {}), dict) for k in ("protocol", "wifi"))):
             raise ValueError("Invalid result identity or protocol metadata.")
         if key in indexed or row.get("status") not in ("passed", "failed"):
             raise ValueError("Ambiguous or incomplete result.")
@@ -182,6 +183,7 @@ def differences(before, after):
                         "before": left, "after": right, "change": change,
                         "model_changed": paired and (old.get("protocol", {}).get("sha256") !=
                                                      new.get("protocol", {}).get("sha256")),
+                        "wifi_changed": paired and old.get("wifi", {}).get("fault") != new.get("wifi", {}).get("fault"),
                         "parameters_changed": paired and old.get("parameters", {}) != new.get("parameters", {}),
                         "firmware_changed": paired and old.get("firmware", []) != new.get("firmware", []),
                         "module_changed": paired and old.get("sha256") != new.get("sha256")})
@@ -198,7 +200,7 @@ def compare(before, after):
         label = row["case"] or row["module"]
         print(f"{label} {row['kernel']}: {row['change']}")
         tone = {"regressed": "bad", "missing": "bad", "fixed": "ok", "unchanged": "muted"}.get(row["change"], "")
-        digests = ", ".join(k for k in ("model", "module", "firmware", "parameters") if row[k + "_changed"]) or "-"
+        digests = ", ".join(k for k in ("model", "module", "firmware", "parameters", "wifi") if row[k + "_changed"]) or "-"
         cells = (row["case"] or "-", row["module"], row["kernel"], row["before"] or "-", row["after"] or "-")
         cells_html = "".join(f"<td>{report.e(v)}</td>" for v in cells)
         rows.append(f'<tr>{cells_html}<td class="{tone}">{report.e(row["change"])}</td>'
