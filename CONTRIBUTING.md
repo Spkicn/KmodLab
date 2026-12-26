@@ -40,6 +40,8 @@ For [Wi-Fi lab](docs/wifi.md) changes, run `python3 -m kmodlab setup --wifi`, th
 
 For [station changes](docs/station.md), run `sh -n kmodlab/station.sh` and `python3 -m kmodlab wifi --offline --throughput`. Repeat with `--fault short-download` and verify the expected length failure. Clearly distinguish simulated tests from hardware results.
 
+For WPA2 changes run `python3 -m kmodlab setup --wpa2` and `python3 -m kmodlab wifi --offline --wpa2 --bidirectional`. Confirm WPA2, both transfer markers and disconnect. Repeat with `--fault bad-upload` and expect a failed receipt.
+
 For USB or guest-supervision changes, run the virtual fixture as well.
 
 ```bash

@@ -165,13 +165,21 @@ def render(folder, status, data, rows):
     body = facts([("Stage", status["stage"]), ("Modules", len(status.get("modules", []))),
                   ("Breakpoints hit", len(data["breakpoints"])), ("USB events", len(rows))])
     body += findings(status, data)
-    if wireless := status.get("wifi"):
+    if status["action"] == "prepare":
+        body += "<section><h2>Image preparation only</h2><p>No guest boot, USB attachment or network test.</p>"
+        body += facts([("Image bytes", status.get("image_bytes", "-")),
+                       ("Security", status.get("wifi", {}).get("security", "-"))]) + "</section>"
+    elif wireless := status.get("wifi"):
         labels = ("Radio isolation", "Access point", "Scan", "Association", "DHCP lease",
                   "Three ICMP replies", "Disconnect")
         physical = wireless["backend"] == "usb"
         steps = ("OWNED", *STEPS[2:]) if physical else STEPS
         if physical:
             labels = ("USB driver ownership", *labels[2:])
+        if wireless.get("security") == "wpa2":
+            pos = steps.index("ASSOCIATED")
+            steps = (*steps[:pos], "WPA2", *steps[pos:])
+            labels = (*labels[:pos], "WPA2-PSK / CCMP", *labels[pos:])
         checks = []
         for step, label in zip(steps, labels):
             observed = step in wireless["completed"]
@@ -181,7 +189,7 @@ def render(folder, status, data, rows):
             tone = "ok" if observed else "muted"
             checks.append(f'<li>{label} <span class="{tone}">{result}</span></li>')
         if physical:
-            body += "<section><h2>USB Wi-Fi station</h2><p>Driver test with a local open AP profile.</p>"
+            body += "<section><h2>USB Wi-Fi station</h2><p>Driver test with a local AP profile.</p>"
         else:
             body += "<section><h2>Simulated Wi-Fi</h2>"
             body += "<p>Two mac80211_hwsim radios in separate guest network namespaces. No physical adapter.</p>"
@@ -189,15 +197,18 @@ def render(folder, status, data, rows):
                        ("ICMP replies", len(wireless["reply_sequences"])),
                        ("Injected fault", wireless["fault"] or "none")])
         body += "<ol>" + "".join(checks) + "</ol>"
-        if "minimum_mbps" in wireless:
-            transfer = wireless.get("download", {})
+        for direction, field in (("download", "minimum_mbps"), ("upload", "minimum_upload_mbps")):
+            if field not in wireless:
+                continue
+            transfer = wireless.get(direction, {})
             rate = transfer.get("mbps")
-            minimum = wireless["minimum_mbps"]
-            body += "<h3>TCP download</h3>"
+            minimum = wireless[field]
+            body += f"<h3>TCP {direction}</h3>"
             body += facts([("Verified bytes", transfer.get("bytes", 0)),
                            ("Elapsed (ms)", transfer.get("milliseconds", "-")),
                            ("Mbit/s", rate if rate is not None else "Unconfirmed"),
                            ("Minimum (Mbit/s)", minimum if minimum is not None else "None")])
+        if "minimum_mbps" in wireless:
             body += "<p>Includes connection setup and guest overhead. Small samples vary with host load.</p>"
         body += "</section>"
     if lifecycle := status.get("usb", {}).get("lifecycle"):

@@ -26,13 +26,16 @@ def arguments():
 
     command("doctor", "Check the host environment and cached SDK.")
     def transfer_options(child):
+        child.add_argument("--bidirectional", action="store_true", help="Measure download then upload, 1 MiB each.")
+        child.add_argument("--min-upload-mbps", type=float, help="Require this upload rate with --bidirectional.")
         child.add_argument("--throughput", action="store_true", help="Time a verified 1 MiB TCP download.")
         child.add_argument("--min-mbps", type=float, help="Fail below this download rate with --throughput.")
 
     lab = command("wifi", "Run isolated Wi-Fi scan, association, DHCP and ping on two simulated radios.")
     transfer_options(lab)
+    lab.add_argument("--wpa2", action="store_true", help="Require WPA2-Personal with CCMP in the isolated lab.")
     lab.add_argument("-k", "--kernel", action="append", help="Select a guest kernel. Repeat for a matrix.")
-    lab.add_argument("--fault", choices=["no-dhcp", "short-download"], default="",
+    lab.add_argument("--fault", choices=["no-dhcp", "short-download", "bad-upload"], default="",
                      help="Inject a guest failure and expect a nonzero exit.")
     lab.add_argument("--offline", action="store_true", help="Use only cached tools and kernels.")
     batch = command("suite", "Test virtual scenarios across one or more kernels.")
@@ -79,14 +82,17 @@ def arguments():
                                help="Select an exact release. Repeat to run multiple kernels.")
         child.add_argument("--offline", action="store_true", help="Use only cached tools and kernels.")
         if cmd == "setup":
+            child.add_argument("--wpa2", action="store_true", help="Cache WPA2 guest tools.")
             child.add_argument("--wifi", action="store_true", help="Cache isolated Wi-Fi guest tools.")
             child.add_argument("--gdb", action="store_true", help="Prepare the private GDB tools.")
             child.add_argument("--model", action="store_true", help="Cache the QEMU usb-redir backend.")
             child.add_argument("--usb", action="store_true", help="Prepare the QEMU libusb backend.")
         if cmd == "test":
             transfer_options(child)
+            child.add_argument("--prepare-only", action="store_true",
+                               help="Build a USB station image without a password, guest boot or device access.")
             child.add_argument("--wifi-profile", metavar="FILE",
-                               help="Use one local open test AP profile with a bound USB station.")
+                               help="Use one local open or WPA2 test AP profile with a bound USB station.")
             child.add_argument("--param", action="append", default=[], metavar="NAME=VALUE",
                                help="Override a target module parameter and verify sysfs. Repeat for distinct names.")
             child.add_argument("--firmware-dir", metavar="DIR",
@@ -131,7 +137,8 @@ def main():
             print("The first build or test will prepare the SDK.")
     elif args.action == "wifi":
         lab = Project(ROOT, wifi.MODULE, timeout=120, wifi_lab=True, wifi_fault=args.fault,
-                      throughput=args.throughput, min_mbps=args.min_mbps)
+                      throughput=args.throughput or args.bidirectional, min_mbps=args.min_mbps,
+                      wpa2=args.wpa2, bidirectional=args.bidirectional, min_upload_mbps=args.min_upload_mbps)
         station.check(lab, lab.usb)
         run("wifi", lab, ROOT / "runs", targets(args.kernel, ()), args.offline)
     elif args.action == "suite":
@@ -196,6 +203,9 @@ def main():
             print("SDK ready for Linux", version)
             if args.wifi:
                 wifi.check_kernel(version)
+        if args.wpa2:
+            wifi.setup(args.offline, wpa=True)
+            print("WPA2 guest tools ready.")
         if args.wifi:
             wifi.setup(args.offline)
             print("Wi-Fi guest tools ready.")
@@ -229,7 +239,12 @@ def main():
                 project = replace(project, firmware_dir=config_path(args.firmware_dir, base, resolve=False))
             profile = station.profile(config_path(args.wifi_profile, base)) if args.wifi_profile is not None else None
             project = replace(project, params=parameters.settings(dict(project.params), args.param),
-                              station=profile, throughput=args.throughput, min_mbps=args.min_mbps)
+                              station=profile, prepare_only=args.prepare_only,
+                              throughput=args.throughput or args.bidirectional,
+                              min_mbps=args.min_mbps, wpa2=bool(profile and profile.security == "wpa2"),
+                              bidirectional=args.bidirectional, min_upload_mbps=args.min_upload_mbps)
+            if args.prepare_only and (args.break_at or args.wait_gdb or args.live):
+                raise ValueError("--prepare-only cannot start a debugger or live guest.")
             validate_device(project, opts)
             if project.firmware and project.firmware_dir is None:
                 print("Firmware skipped. Supply --firmware-dir DIR to include the pinned files.")

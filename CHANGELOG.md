@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 beta
+
+- Test WPA2-Personal with CCMP on simulated radios or a USB station. Generate a fresh lab key or request the dedicated test passphrase through a hidden terminal prompt.
+- Prepare a USB station image without taking a device, starting a guest or requesting credentials. Report preparation separately from physical tests.
+- Measure sequential TCP download and upload, require a peer receipt and compare both rates. Set separate minimum rates and reproduce a rejected upload with a simulated fault.
+
 ## 0.13.0 beta
 
 - Add opt-in [USB Wi-Fi station tests](docs/station.md) with driver ownership checks and a local open-network profile. Share the scan, association, DHCP, echo and disconnect steps with the simulated lab.

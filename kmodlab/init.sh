@@ -11,6 +11,7 @@ stop_trace() {
     cat /transfers
 }
 fail() {
+    if [ -n "$supplicant" ]; then kill "$supplicant" 2>/dev/null; fi
     if [ -n "$active_station" ]; then
         timeout 2 iw dev "$active_station" disconnect >/dev/null 2>&1
         timeout 2 ip link set "$active_station" down >/dev/null 2>&1

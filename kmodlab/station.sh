@@ -42,17 +42,57 @@ fi
 
 # Keep scan output in guest RAM. Match name and security within one BSS record.
 sta timeout 15 iw dev "$station" scan freq "$frequency" > /scan 2>/dev/null || fail wifi-scan
-awk -v id="$bssid" -v ssid="$ssid" -v freq="$frequency" '
+wpa=0
+if [ -f /network-key ]; then wpa=1; fi
+awk -v wpa="$wpa" -v id="$bssid" -v ssid="$ssid" -v freq="$frequency" '
     /^BSS / { selected = (substr($2,1,17) == id); if (selected) matches++; next }
     !selected { next }
     $1 == "freq:" && $2 == freq { channel=1 }
     $1 == "SSID:" { sub(/^[ \t]*SSID: /, ""); if ("x" $0 == "x" ssid) name=1 }
     $1 == "capability:" { capability=1; if (/Privacy/) secure=1 }
-    $1 == "RSN:" || $1 == "WPA:" { secure=1 }
-    END { exit !(matches == 1 && channel && name && capability && !secure) }
-' /scan || fail wifi-open-ap
+    $1 == "RSN:" { rsn=1; secure=1 }
+    $1 == "WPA:" { secure=1 }
+    END { exit !(matches == 1 && channel && name && capability && (wpa ? rsn : !secure)) }
+' /scan || fail wifi-ap-security
 echo KML_WIFI_SCAN
-sta timeout 15 iw dev "$station" connect -w "$ssid" "$frequency" "$bssid" >/dev/null 2>&1 || fail wifi-association
+if [ "$wpa" = 1 ]; then
+    umask 077
+    read -r psk < /network-key || fail wifi-key
+    cat > /station.conf <<EOF
+ctrl_interface=/run/wpa
+p2p_disabled=1
+network={
+    ssid="$ssid"
+    bssid=$bssid
+    scan_freq=$frequency
+    freq_list=$frequency
+    proto=RSN
+    key_mgmt=WPA-PSK
+    pairwise=CCMP
+    group=CCMP
+    psk=$psk
+}
+EOF
+    unset psk
+    rm -f /network-key
+    sta wpa_supplicant -Dnl80211 -i "$station" -c /station.conf >/wpa.log 2>&1 &
+    supplicant=$!
+    tries=0
+    while :; do
+        kill -0 "$supplicant" 2>/dev/null || fail wifi-supplicant
+        if sta wpa_cli -p /run/wpa -i "$station" status >/state 2>/dev/null &&
+            grep -Fxq wpa_state=COMPLETED /state; then break; fi
+        tries=$((tries + 1))
+        [ "$tries" -lt 150 ] || fail wifi-wpa2-timeout
+        usleep 100000
+    done
+    grep -Fxq "bssid=$bssid" /state && grep -Fxq key_mgmt=WPA2-PSK /state &&
+        grep -Fxq pairwise_cipher=CCMP /state && grep -Fxq group_cipher=CCMP /state || fail wifi-wpa2-mode
+    rm -f /station.conf
+    echo KML_WIFI_WPA2
+else
+    sta timeout 15 iw dev "$station" connect -w "$ssid" "$frequency" "$bssid" >/dev/null 2>&1 || fail wifi-association
+fi
 linked() {
     sta iw dev "$station" link > /link &&
         grep -Fq "Connected to $bssid" /link &&
@@ -120,8 +160,34 @@ if [ -f /throughput ]; then
     echo "$digest  /payload" | sha256sum -c - >/dev/null 2>&1 || fail wifi-payload
     linked && route_ok || fail wifi-path
     echo "KML_TRANSFER 1048576 $elapsed"
+    if [ -f /upload ]; then
+        # Keep the sending stream open while the peer verifies all bytes.
+        exec 9<> /transfer-in
+        begin=$(ticks)
+        timeout 25 cat /upload >&9 &
+        writer=$!
+        sta timeout 25 nc -w 20 "$target" 39114 </transfer-in 2>/dev/null |
+            head -c 8 > /receipt
+        exec 9>&-
+        elapsed=$(( $(ticks) - begin ))
+        printf 'KML-OK\n' > /expected-receipt
+        if ! cmp -s /receipt /expected-receipt; then
+            kill "$writer" 2>/dev/null
+            fail wifi-upload-receipt
+        fi
+        wait "$writer" || fail wifi-upload-send
+        [ "$elapsed" -gt 0 ] || fail wifi-upload-clock
+        linked && route_ok || fail wifi-upload-path
+        echo "KML_UPLOAD 1048576 $elapsed"
+    fi
 fi
-sta iw dev "$station" disconnect || fail wifi-disconnect
+if [ "$wpa" = 1 ]; then
+    sta wpa_cli -p /run/wpa -i "$station" terminate >/dev/null || fail wifi-terminate
+    wait "$supplicant" || fail wifi-terminate
+    supplicant=
+else
+    sta iw dev "$station" disconnect || fail wifi-disconnect
+fi
 sta iw dev "$station" link | grep -q 'Not connected' || fail wifi-still-connected
 echo KML_WIFI_DISCONNECTED
 if [ -f /station-profile ]; then ip link set "$station" down || fail wifi-down; fi

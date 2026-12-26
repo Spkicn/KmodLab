@@ -45,6 +45,15 @@ jobs:
             exit 1
           fi
           grep -Fx 'KML_FAIL wifi-length 1048575' short.log
+      - name: Verify simulated WPA2 and upload receipts
+        run: |
+          python3 -m kmodlab setup --wpa2
+          python3 -m kmodlab wifi --offline --wpa2 --bidirectional
+          if python3 -m kmodlab wifi --offline --wpa2 --bidirectional --fault bad-upload > rejected.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx KML_WIFI_WPA2 rejected.log
+          grep -Fx 'KML_FAIL wifi-upload-receipt' rejected.log
       - name: Check a synthetic file with the kernel firmware loader
         run: python3 -m kmodlab test examples/firmware/kmodlab.toml --firmware-dir examples/firmware/files --offline
       - name: Verify the virtual USB driver before and after hotplug

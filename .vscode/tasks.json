@@ -39,6 +39,15 @@
       "problemMatcher": []
     },
     {
+      "label": "KmodLab: Test simulated WPA2 download and upload",
+      "type": "shell",
+      "command": "python3 -m kmodlab wifi --wpa2 --bidirectional",
+      "windows": { "command": ".\\kmodlab.cmd wifi --wpa2 --bidirectional" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
       "label": "KmodLab: Run the regression suite",
       "type": "shell",
       "command": "python3 -m kmodlab suite examples/regression.toml --all-cached",

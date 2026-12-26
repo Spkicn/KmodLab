@@ -114,7 +114,7 @@ python3 -m kmodlab test /path/to/kmodlab.toml --usb 1234:abcd
 
 KmodLab leaves an existing WSL attachment in place. To release a device you attached manually, use `usbipd detach --busid 1-3` with its actual Windows bus ID.
 
-## Test an open Wi-Fi network
+## Test an open or WPA2 Wi-Fi network
 
 For a managed USB wireless interface, follow the [station guide](station.md). Provide an explicit local profile to exercise a selected test AP, DHCP, ping and optional TCP download.
 

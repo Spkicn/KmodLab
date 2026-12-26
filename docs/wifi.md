@@ -1,8 +1,8 @@
 # Isolated Wi-Fi lab
 
-Use `wifi` to test the Linux wireless stack with two simulated radios inside a disposable QEMU guest. One radio runs an open access point and the other connects to it. A separate network namespace for the station forces test traffic through the simulated wireless link. QEMU exposes no host network adapter.
+Use `wifi` to test the Linux wireless stack with two simulated radios inside a disposable QEMU guest. By default one radio runs an open access point and the other connects to it. A separate network namespace for the station forces test traffic through the simulated wireless link. QEMU exposes no host network adapter.
 
-This scenario uses the selected kernel's `mac80211_hwsim` driver. It runs without a project file, a physical device, an external access point or a password. It cannot verify a vendor module, radio firmware, WPA authentication, Internet access or hardware throughput. Use [module tests](usage.md) and [USB checks](usb.md) separately for your driver.
+This scenario uses the selected kernel's `mac80211_hwsim` driver. It runs without a project file, a physical device, an external access point or a password. It cannot verify a vendor module, radio firmware, Internet access or hardware throughput. Use [module tests](usage.md) and [USB checks](usb.md) separately for your driver.
 
 ## Run on Windows
 
@@ -22,6 +22,17 @@ The command uses the default guest kernel unless you pass `-k`. Select installed
 ```
 
 The guest needs `CONFIG_MAC80211_HWSIM=m`, `CONFIG_NET_NS=y`, `CONFIG_INET=y`, `CONFIG_PACKET=y` and the corresponding kernel modules. The default custom debug profile lacks the simulated radios. Choose an Ubuntu generic guest if setup identifies a missing option. Setup uses the [private SDK](usage.md) and verifies Ubuntu packages against APT SHA-512 hashes. It includes `iw`, `hostapd` and their guest libraries, including the Ubuntu 26.04 base libc and OpenSSL runtime. The host's installed packages stay unchanged. If APT cannot find hostapd, check the Ubuntu universe component and refresh package indexes.
+
+## Test WPA2-Personal and both directions
+
+```powershell
+.\kmodlab.cmd setup --wpa2
+.\kmodlab.cmd wifi --offline --wpa2 --bidirectional --min-mbps 1 --min-upload-mbps 1
+```
+
+Each guest uses a fresh random key. The AP uses hostapd and the station uses wpa_supplicant. Before association is accepted, `KML_WIFI_WPA2` confirms a completed connection to the selected BSSID with WPA2-PSK and CCMP pairwise and group ciphers. This mode has no open-network fallback. The guest needs CCM and CMAC support, and the host needs tmpfs at `/dev/shm`. The WPA2 tool cache is separate from the original open lab cache.
+
+The bidirectional test runs a download followed by an upload. Each message is 1 MiB. The AP compares the upload byte for byte before returning a receipt. For a negative test, append `--fault bad-upload` to the second command. Expect `KML_FAIL wifi-upload-receipt` and a nonzero exit. Compare runs with the same security mode and backend to see both rate changes. These timings include guest overhead and do not estimate hardware throughput.
 
 ## Read the result
 

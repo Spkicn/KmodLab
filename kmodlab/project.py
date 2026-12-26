@@ -34,6 +34,10 @@ class Project:
     station: Profile | None = None
     throughput: bool = False
     min_mbps: float | None = None
+    prepare_only: bool = False
+    wpa2: bool = False
+    bidirectional: bool = False
+    min_upload_mbps: float | None = None
     params: tuple[tuple[str, str], ...] = ()
 
     @property
@@ -165,10 +169,8 @@ def validate_log(log, version, project, modules):
         markers.extend(f"KML_EXISTS {p}" for p in project.sysfs)
     if project.interface and not net:
         markers.append("KML_LINK_CYCLE " + project.interface)
-    if project.wifi_lab:
-        markers.extend(wifi.MARKERS)
-    if project.station:
-        markers.extend(wifi.USB_MARKERS)
+    if project.wifi_lab or project.station:
+        markers.extend(wifi.checkpoints(bool(project.station), project.wpa2))
     if project.kmemleak:
         markers.append("KML_KMEMLEAK_CLEAN")
     markers.append("KML_CHECKS_DONE")
@@ -176,7 +178,8 @@ def validate_log(log, version, project, modules):
     if fault:
         raise RuntimeError(f"Guest failure: {fault[0]}")
     if project.wifi_lab or project.station:
-        wifi.validate(log, project.wifi_fault, bool(project.station), project.throughput, project.min_mbps)
+        wifi.validate(log, project.wifi_fault, bool(project.station), project.throughput, project.min_mbps,
+                      project.wpa2, project.bidirectional, project.min_upload_mbps)
     if project.usb.asynchronous:
         async_usb.validate(project.usb.model.batch, project.usb.sessions, log)
     if net:

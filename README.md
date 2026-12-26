@@ -1,6 +1,6 @@
 # <img src="docs/assets/mark.svg" width="36" height="36" alt=""> KmodLab
 
-[![Version 0.13.0 beta](docs/assets/version.svg)](CHANGELOG.md)
+[![Version 0.14.0 beta](docs/assets/version.svg)](CHANGELOG.md)
 [![License GPL-2.0-only](docs/assets/license.svg)](LICENSE)
 
 Build and debug Linux kernel modules on Windows with WSL2 or on Ubuntu. KmodLab compiles your driver against a selected kernel, boots that kernel in a disposable QEMU guest and saves the results locally.
@@ -165,9 +165,18 @@ This checks that the module builds and loads. Add sysfs or interface checks if t
 
 Two simulated radios in separate guest network namespaces exercise scanning, association, DHCP, three large pings and disconnect. Read the [Wi-Fi lab guide](docs/wifi.md) for kernel requirements and a deliberate DHCP failure. This tests the guest wireless stack independently of your driver.
 
+## Test WPA2 and both transfer directions
+
+```powershell
+.\kmodlab.cmd setup --wpa2
+.\kmodlab.cmd wifi --offline --wpa2 --bidirectional
+```
+
+The [simulated lab](docs/wifi.md) generates a disposable key and verifies WPA2-Personal with CCMP. It downloads 1 MiB, uploads 1 MiB and waits for the peer to verify the upload. Set independent minimum rates with `--min-mbps` and `--min-upload-mbps`.
+
 ## Check a USB Wi-Fi driver
 
-Use [a local station profile](docs/station.md) with an idle test adapter and a dedicated open AP. The guest verifies interface ownership, scanning, association, DHCP, large pings and disconnect. Hardware access requires explicit USB selection and `--require-bound`.
+Use [a local station profile](docs/station.md) with an idle test adapter and a dedicated open or WPA2-Personal AP. The guest verifies interface ownership, scanning, association, DHCP, large pings and disconnect. Station tests require explicit USB selection and `--require-bound`. Add `--prepare-only` to check image preparation without booting, prompting for a password or attaching the adapter.
 
 Try an integrity-checked TCP download first in the isolated lab. No adapter or external server is needed.
 
@@ -199,7 +208,7 @@ For physical devices, use the [read-only USB check](docs/usb.md#physical-devices
 
 | Command | What it does |
 | --- | --- |
-| `wifi [-k RELEASE] [--offline] [--throughput] [--fault MODE]` | Tests an isolated access point and station with mac80211_hwsim. |
+| `wifi [-k RELEASE] [--offline] [--wpa2] [--bidirectional] [--fault MODE]` | Tests an isolated access point and station with mac80211_hwsim. |
 | `kernel-build [--name NAME] [--config FILE] [-j JOBS]` | Builds a private Linux 7.0 guest and matching Kbuild tree. |
 | `suite FILE [--all-cached] [--kmemleak]` | Tests virtual scenarios across selected kernels. |
 | `compare BEFORE AFTER` | Compares saved results and writes a report under AFTER. |
@@ -212,7 +221,7 @@ For physical devices, use the [read-only USB check](docs/usb.md#physical-devices
 | `init DIR [--template TYPE]` | Creates a project without modifying existing directories. |
 | `kernels [--available]` | Lists cached releases, the default, and optionally the releases in local APT indexes. |
 | `use RELEASE` | Sets the default guest kernel for the current Linux user. |
-| `setup [--wifi] [--model] [--usb] [--gdb]` | Prepares the SDK and optional Wi-Fi, virtual USB, physical USB or GDB dependencies. |
+| `setup [--wifi] [--wpa2] [--model] [--usb] [--gdb]` | Prepares the SDK and optional Wi-Fi, virtual USB, physical USB or GDB dependencies. |
 | `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
 | `test [config] [--wifi-profile FILE] [--param NAME=VALUE] [--firmware-dir DIR] [--kmemleak]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 

@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 from . import async_usb, custom, debugger, diagnostics, ethernet, firmware, guest, parameters, sdk, station, usb, wifi
@@ -80,7 +81,16 @@ def initramfs(project, ko, work, version, env, payloads=None):
 
     order = load_order(project.module, unpack)
     if project.wifi_lab or project.station:
-        wifi.install(root, project.wifi_fault, physical=bool(project.station))
+        if project.wpa2:
+            config = (sdk.target_root(version) / "boot" / f"config-{version}").read_text().splitlines()
+            for algorithm in ("ccm", "cmac"):
+                option = "CONFIG_CRYPTO_" + algorithm.upper()
+                if option + "=m" in config:
+                    extra = load_order(algorithm, unpack)
+                    order = [m for m in extra if m not in order] + order
+                elif option + "=y" not in config:
+                    raise RuntimeError(f"WPA2 requires {option} in the guest.")
+        wifi.install(root, project.wifi_fault, physical=bool(project.station), wpa=project.wpa2)
         station.install(root, project)
     if project.kmemleak:
         (root / "scan-leaks").touch()
@@ -166,6 +176,8 @@ def run_one(action, project, out, release, offline):
                              project.interface or project.params or project.firmware_dir is not None):
         raise ValueError("Wi-Fi lab runs only with the isolated simulated radios.")
     station.check(project, project.usb)
+    if project.prepare_only:
+        status["action"] = "prepare"
     if project.station and action != "test":
         raise ValueError("A physical Wi-Fi profile requires a driver test.")
     if project.wifi_lab != (action == "wifi"):
@@ -187,7 +199,8 @@ def run_one(action, project, out, release, offline):
             status["ethernet"] = ethernet.evidence(project.usb.model.network, project.interface, serial)
         if project.wifi_lab or project.station:
             status["wifi"] = wifi.evidence(diagnostics.read(out / "serial.log"), project.wifi_fault,
-                                           bool(project.station), project.throughput, project.min_mbps)
+                                           bool(project.station), project.throughput, project.min_mbps,
+                                           project.wpa2, project.bidirectional, project.min_upload_mbps)
         save_json(out / "status.json", status)
         if status["status"] in ("passed", "failed"):
             try:
@@ -220,7 +233,7 @@ def run_one(action, project, out, release, offline):
             status["stage"] = "wifi-setup"
             save()
             wifi.check_kernel(version, physical=bool(project.station))
-            wifi.setup(offline)
+            wifi.setup(offline, wpa=project.wpa2)
         if project.wifi_lab:
             print(f"Simulating two Wi-Fi radios on Linux {version}", flush=True)
         else:
@@ -228,8 +241,8 @@ def run_one(action, project, out, release, offline):
             save()
             print(f"Building {project.name}.ko for Linux {version}", flush=True)
         env = custom.environment() if is_custom(version) else sdk.environment()
-        with tempfile.TemporaryDirectory(dir=sdk.CACHE) as tmp:
-            work = Path(tmp)
+        with ExitStack() as stack:
+            work = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=sdk.CACHE)))
             ko = None
             if not project.wifi_lab:
                 ko = build(project, work, out, version, env)
@@ -237,7 +250,14 @@ def run_one(action, project, out, release, offline):
             if action in ("test", "wifi"):
                 status["stage"] = "initramfs"
                 save()
+                if project.wpa2:
+                    # Keep the key and its archive in private tmpfs, separate from the build and reports.
+                    if subprocess.check_output(["stat", "-f", "-c", "%T", "/dev/shm"]).strip() != b"tmpfs":
+                        raise RuntimeError("WPA2 requires tmpfs at /dev/shm.")
+                    work = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/dev/shm")))
                 order = initramfs(project, ko, work, version, env, payloads)
+                if project.wpa2:
+                    (work / "root/network-key").unlink()
                 del payloads
                 opts = project.usb
                 if opts.identity:
@@ -250,6 +270,11 @@ def run_one(action, project, out, release, offline):
                     sdk.enable_usb(env, offline, model=True)
                 elif opts.identity and not opts.virtual:
                     sdk.enable_usb(env, offline)
+                if project.prepare_only:
+                    status.update(stage="image-ready", status="passed", image_bytes=(work / "initrd").stat().st_size)
+                    save()
+                    print(f"PASS prepare {project.name} {version}. No guest boot or USB access.", flush=True)
+                    return
                 debug = None
                 if project.break_at or project.wait_gdb:
                     status["stage"] = "debugger"
