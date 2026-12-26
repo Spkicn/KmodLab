@@ -100,17 +100,29 @@ def execute(path, output, selected=None, all_cached=False, offline=False, kmemle
 
 
 def render(folder, data):
-    body = []
+    cases = {}
+    kernels = {}
     for row in data["results"]:
         key = case_id(row["case"])
         version = check_release(row["kernel"])
-        text = report.e(row["status"].upper())
-        color = "ok" if text == "PASSED" else "bad"
-        body.append(f'<div class="frame"><a href="{key}/{version}/report.html">{key}</a>'
-                    f'<code>{version}</code><strong class="{color}">{text}</strong></div>')
+        kernels[version] = None
+        cases.setdefault(key, {})[version] = row
+    columns = "".join(f'<th scope="col">{version}</th>' for version in kernels)
+    body = ['<section><h2>Scenarios and kernels</h2><div class="scroll"><table class="suite">',
+            f'<thead><tr><th scope="col">Case</th>{columns}</tr></thead><tbody>']
+    for key, targets_for_case in cases.items():
+        body.append(f'<tr><th scope="row">{key}</th>')
+        for version in kernels:
+            if version not in targets_for_case:
+                body.append(f'<td data-kernel="{version}" class="muted">Not targeted</td>')
+                continue
+            result = report.outcome(targets_for_case[version]["status"])
+            body.append(f'<td data-kernel="{version}"><a href="{key}/{version}/report.html">{result}</a></td>')
+        body.append('</tr>')
+    body.append('</tbody></table></div></section>')
     passed = sum(row["status"] == "passed" for row in data["results"])
     report.page(folder, "Regression suite", data["status"], f"{passed}/{data['requested']} passed",
-                f'<section><h2>Scenarios and kernels</h2>{"".join(body)}</section>')
+                "".join(body), kind="Test results")
 
 
 def results(folder):
@@ -183,16 +195,21 @@ def compare(before, after):
     for row in changes:
         label = row["case"] or row["module"]
         print(f"{label} {row['kernel']}: {row['change']}")
-        cells = (label, row["module"], row["kernel"], row["before"] or "-", row["after"] or "-", row["change"],
-                 ", ".join(k for k in ("model", "module") if row[k + "_changed"]) or "-")
-        rows.append("<tr>" + "".join(f"<td>{report.e(v)}</td>" for v in cells) + "</tr>")
+        tone = {"regressed": "bad", "missing": "bad", "fixed": "ok", "unchanged": "muted"}.get(row["change"], "")
+        digests = ", ".join(k for k in ("model", "module") if row[k + "_changed"]) or "-"
+        cells = (row["case"] or "-", row["module"], row["kernel"], row["before"] or "-", row["after"] or "-")
+        cells_html = "".join(f"<td>{report.e(v)}</td>" for v in cells)
+        rows.append(f'<tr>{cells_html}<td class="{tone}">{report.e(row["change"])}</td>'
+                    f'<td>{report.e(digests)}</td></tr>')
     body = ('<section><h2>Result changes</h2><div class="scroll"><table><thead><tr>'
             '<th>Case</th><th>Module</th><th>Kernel</th><th>Before</th><th>After</th><th>Change</th><th>Digest changes</th>'
             '</tr></thead><tbody>' + "".join(rows) + "</tbody></table></div></section>")
     counts = {name: sum(r["change"] == name for r in changes)
               for name in ("regressed", "fixed", "missing", "added")}
-    metrics = report.metrics([(key.title(), count) for key, count in counts.items()])
-    report.page(after, "Run comparison", state, f"Compared {len(changes)} target(s)", metrics + body, "comparison.html")
+    summary = report.facts([(key.title(), count) for key, count in counts.items()])
+    noun = "target" if len(changes) == 1 else "targets"
+    report.page(after, "Run comparison", state, f"{len(changes)} {noun}", summary + body,
+                "comparison.html", kind="Test history")
     print(f"Comparison: {after / 'comparison.html'}")
     if failed:
         raise RuntimeError("Current run has failures or missing targets.")

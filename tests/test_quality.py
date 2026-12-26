@@ -120,6 +120,16 @@ class SuiteTests(unittest.TestCase):
         self.assertTrue((folder / "nic" / STOCK / "report.html").is_file())
         self.assertIn(f"nic/{CUSTOM}/report.html", (folder / "report.html").read_text())
 
+    def test_suite_index_distinguishes_unselected_kernels_from_failures(self):
+        rows = [dict(case="link", kernel=STOCK, status="passed"),
+                dict(case="retry", kernel=CUSTOM, status="failed")]
+        suite.render(self.path, dict(results=rows, requested=2, status="failed"))
+        html = (self.path / "report.html").read_text()
+        self.assertEqual(html.count("Not targeted"), 2)
+        self.assertEqual(html.count('<a href="'), 2)
+        self.assertIn(f'data-kernel="{CUSTOM}"><a href="retry/{CUSTOM}/report.html"', html)
+        self.assertNotIn(f'link/{CUSTOM}/report.html', html)
+
     def test_compare_status_and_digest(self):
         row = dict(action="test", kernel=STOCK, module="demo", status="passed", sha256="first")
         other = dict(row, sha256="next", status="failed")

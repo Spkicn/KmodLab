@@ -73,6 +73,16 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIn("Content-Security-Policy", html)
         self.assertEqual(len((self.folder / "usb-trace.csv").read_text().splitlines()), 2)
 
+    def test_warning_appears_once_before_kernel_checks(self):
+        self.status.update(error="Guest failure: WARNING: <test>", instrumentation={"kasan": True})
+        (self.folder / "serial.log").write_text("[  1.2] WARNING: <test>\n")
+        diagnostics.analyze(self.folder, self.status)
+        html = (self.folder / "report.html").read_text()
+        self.assertEqual(html.count("WARNING: &lt;test&gt;"), 1)
+        self.assertIn("serial.log line 1", html)
+        self.assertIn("[  1.2]", html)
+        self.assertLess(html.index("Failure details"), html.index("Kernel checks"))
+
     def test_matrix_links_and_regeneration(self):
         version = self.status["kernel"]
         (self.folder / version).mkdir()
