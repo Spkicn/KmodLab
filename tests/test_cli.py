@@ -42,6 +42,19 @@ class CliTests(unittest.TestCase):
         self.assertIn("2 endpoints, 4 steps", result.stdout)
         self.assertNotIn("Results:", result.stdout)
 
+    def test_async_summary_and_cycles(self):
+        path = "examples/async/timeout.toml"
+        result = self.invoke("model", path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("4 concurrent bulk requests", result.stdout)
+        for extra in (("--cycles", "0"), ("--cycles", "33"), ("--cycles", "3", "--replug"),
+                      ("--cycles", "2", "--wait-gdb")):
+            with self.subTest(extra=extra):
+                result = self.invoke("test", "examples/async/kmodlab.toml", "--model", path, *extra)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertNotIn("Results:", result.stdout)
+        self.assertIn("--cycles requires", self.invoke("test", "--cycles", "2").stderr)
+
     def test_ethernet_summary_and_required_interface(self):
         path = "examples/usbnet/device.toml"
         result = self.invoke("model", path)

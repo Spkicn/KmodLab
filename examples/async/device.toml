@@ -1,0 +1,27 @@
+[device]
+name = "Concurrent bulk transfers"
+id = "f055:0008"
+endpoints = [0x01, 0x82, 0x03, 0x84]
+
+[async]
+disconnect_endpoint = 0x82
+
+[[step]]
+label = "Write A"
+endpoint = 0x01
+data = "11 12 13 14"
+
+[[step]]
+label = "Read A"
+endpoint = 0x82
+data = "91 92 93 94"
+
+[[step]]
+label = "Write B"
+endpoint = 0x03
+data = "21 22 23 24"
+
+[[step]]
+label = "Read B"
+endpoint = 0x84
+data = "a1 a2 a3 a4"

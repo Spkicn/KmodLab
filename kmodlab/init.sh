@@ -106,15 +106,65 @@ wait_for_usb() {
             [ "$tries" -lt 150 ] || fail "USB binding $module"
             usleep 100000
         done
+        if [ -f /async-cycles ]; then
+            # The driver symlink can appear while probe is still waiting for I/O.
+            tries=0
+            while [ "$(cat "/sys/module/$module/parameters/audit")" != armed ]; do
+                tries=$((tries + 1))
+                [ "$tries" -lt 100 ] || fail async-arm
+                usleep 50000
+            done
+        fi
         echo KML_USB_BOUND
         if [ -f /ethernet ]; then test_ethernet; fi
     fi
 }
+check_paths() {
+    while read -r path; do
+        test -e "$path" || fail "$path"
+        echo "KML_EXISTS $path"
+    done < /checks
+}
+async_cycles() {
+    read -r total < /async-cycles || fail async-config
+    cycle=1
+    while [ "$cycle" -le "$total" ]; do
+        if [ "$cycle" -gt 1 ]; then
+            insmod "/$module.ko" || fail async-reload
+            grep -q "^$module " /proc/modules || fail async-module
+            echo "KML_ASYNC_NEXT $cycle"
+        fi
+        wait_for_usb
+        check_paths
+        echo KML_USB_REMOVE
+        tries=0
+        while find_usb; do
+            tries=$((tries + 1))
+            [ "$tries" -lt 100 ] || fail async-disconnect
+            usleep 50000
+        done
+        echo KML_USB_ABSENT
+        tries=0
+        while :; do
+            audit=$(cat "/sys/module/$module/parameters/audit") || fail async-audit
+            [ "$audit" != armed ] && [ "$audit" != pending ] && break
+            tries=$((tries + 1))
+            [ "$tries" -lt 100 ] || fail async-drain
+            usleep 50000
+        done
+        echo "KML_ASYNC_AUDIT $cycle $audit"
+        rmmod "$module" || fail async-unload
+        [ ! -d "/sys/module/$module" ] || fail async-module-leak
+        if grep -q "^$module " /proc/modules; then fail async-still-loaded; fi
+        echo "KML_UNLOADED $cycle"
+        cycle=$((cycle + 1))
+    done
+}
 if [ -f /usb-check ]; then
     read -r vidpid module require_bound replug < /usb-check || fail usb-config
     echo KML_USB_READY
-    wait_for_usb
-    if [ "$replug" = 1 ]; then
+    if [ -f /async-cycles ]; then async_cycles; else wait_for_usb; fi
+    if [ "$replug" = 1 ] && [ ! -f /async-cycles ]; then
         echo KML_USB_REMOVE
         tries=0
         while find_usb; do
@@ -130,10 +180,7 @@ if [ -f /usb-check ]; then
         wait_for_usb
     fi
 fi
-while read -r path; do
-    test -e "$path" || fail "$path"
-    echo "KML_EXISTS $path"
-done < /checks
+if [ ! -f /async-cycles ]; then check_paths; fi
 if [ ! -f /ethernet ] && read -r iface < /interface; then
     ip link set dev "$iface" up || fail link-up
     ip link show dev "$iface" || fail link-show

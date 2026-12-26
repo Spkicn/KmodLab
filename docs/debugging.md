@@ -82,6 +82,7 @@ Open `report.html` in the results directory. The report works offline. Expand th
 | `status.json` | Authoritative run status, kernel, last stage, and module digest when available. |
 | `diagnostics.json` | Checkpoints, warning or failure lines, source locations, and trace counts. |
 | `gdb.log` | Automatic breakpoint transcript, when requested. |
+| `async.json` | Per-cycle driver counters, outstanding requests and module unload evidence for [async USB](async.md). |
 | `ethernet.json` | Expected and measured NIC counters, fault positions and interface lifecycle for Ethernet models. |
 | `protocol.json` | Matched control and bulk requests, state transitions and endpoint recovery events for model tests. |
 | `usb-trace.csv` | Captured USB metadata when records are available. |

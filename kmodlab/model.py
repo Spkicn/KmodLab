@@ -5,7 +5,7 @@ import re
 import tomllib
 from dataclasses import dataclass, replace
 
-from . import ethernet
+from . import async_usb, ethernet
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,7 @@ class Model:
     initial: str = ""
     final: str = ""
     network: ethernet.Ethernet | None = None
+    batch: async_usb.Plan | None = None
 
     @property
     def vendor(self):
@@ -175,7 +176,7 @@ def validate_graph(steps, initial, final):
 
 def parse(raw):
     doc = tomllib.loads(raw.decode("utf-8"))
-    fields(doc, {"device", "step", "registers", "machine", "rule", "ethernet"}, "model")
+    fields(doc, {"device", "step", "registers", "machine", "rule", "ethernet", "async"}, "model")
     device = doc.get("device", {})
     fields(device, {"name", "id", "endpoints"}, "device")
     title = name(device.get("name"), "device.name")
@@ -194,6 +195,8 @@ def parse(raw):
         net = ethernet.parse(doc["ethernet"], ports)
         steps = tuple(Step(label, ep, data, False) for label, ep, data in net.exchanges())
         return Model(title, identity.lower(), ports, steps, hashlib.sha256(raw).hexdigest(), network=net)
+    if "async" in doc and doc.keys() - {"device", "async", "step"}:
+        raise ValueError("Async models require only device, async and step tables.")
     registers = doc.get("registers", {})
     if not isinstance(registers, dict) or len(registers) > 64:
         raise ValueError("Use a [registers] table with at most 64 entries.")
@@ -217,6 +220,13 @@ def parse(raw):
     if not isinstance(sequence, list) or not 1 <= len(sequence) <= 256:
         raise ValueError(f"Supply 1 to 256 [[{kind}]] entries.")
     steps = tuple(parse_step(item, i, ports, values, machine) for i, item in enumerate(sequence, 1))
+    if "async" in doc:
+        batch = async_usb.parse(doc["async"], steps)
+        by_ep = {step.endpoint: step for step in steps}
+        if batch.timeout:
+            steps += (replace(by_ep[batch.timeout], label="Retry read"),)
+        steps += (replace(by_ep[batch.disconnect], label="Read during disconnect", data=b""),)
+        return Model(title, identity.lower(), ports, steps, hashlib.sha256(raw).hexdigest(), batch=batch)
     if machine:
         validate_graph(steps, initial, final)
     return Model(title, identity.lower(), ports, steps, hashlib.sha256(raw).hexdigest(),
@@ -242,6 +252,7 @@ class Replay:
         self.recoveries = []
         self.state = model.initial
         self.registers = dict(model.registers)
+        self.received = set()
         self.rules = {(s.state, s.endpoint, s.control): s for s in model.steps if s.state}
 
     def fail(self, detail):
@@ -252,6 +263,7 @@ class Replay:
         if self.cycle:
             self.complete()
         self.halted.clear()
+        self.received.clear()
         self.state = self.model.initial
         self.registers = dict(self.model.registers)
         self.cycle += 1
@@ -278,6 +290,11 @@ class Replay:
             return step
         if self.index == len(self.model.steps):
             self.fail(f"unexpected transfer on {request}")
+        if self.model.batch and self.index < self.model.batch.width:
+            for item in self.model.steps[:self.model.batch.width]:
+                if item.endpoint == ep and ep not in self.received and control is None:
+                    return item
+            self.fail(f"unexpected or duplicate batch endpoint 0x{ep:02x}")
         step = self.model.steps[self.index]
         if control != step.control or ep != step.endpoint:
             expected = step.control.describe() if step.control else f"endpoint 0x{step.endpoint:02x}"
@@ -310,6 +327,8 @@ class Replay:
             self.registers[step.register] = bytes(payload)
         if step.stall and not control:
             self.halted[ep] = self.index + 1
+        if self.model.batch:
+            self.received.add(ep)
         self.index += 1
         self.events.append({"cycle": self.cycle, "step": self.index, "label": step.label,
                             "endpoint": f"0x{ep:02x}", "direction": step.direction,

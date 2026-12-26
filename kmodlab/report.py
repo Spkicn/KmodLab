@@ -72,6 +72,26 @@ def ethernet(data):
     <tbody>{rows}</tbody></table></div></section>"""
 
 
+def async_report(audit):
+    rows = []
+    for session in audit["sessions"]:
+        driver = session.get("driver") or {}
+        result = "Pending"
+        if driver:
+            result = "OK" if session["counts_match"] and session["unloaded"] else "Check"
+        cells = (session["cycle"], session["peak_pending"],
+                 *(driver.get(key, "-") for key in ("allocated", "released", "submitted", "callbacks",
+                                                    "cancelled", "retries")), result)
+        rows.append("<tr>" + "".join(f"<td>{e(value)}</td>" for value in cells) + "</tr>")
+    return f"""<section><h2>Asynchronous USB</h2>
+    <p>{e(audit['unloaded'])} of {e(audit['requested'])} unloads confirmed &nbsp; / &nbsp;
+    Peak in flight <b>{e(audit['peak_pending'])}</b> &nbsp; / &nbsp;
+    Pending at exit <b>{e(audit['pending'])}</b></p>
+    <div class="scroll"><table><thead><tr><th>Cycle</th><th>Peak</th><th>Alloc</th><th>Free</th>
+    <th>Submit</th><th>Callbacks</th><th>Cancelled</th><th>Retry</th><th>Audit</th></tr></thead>
+    <tbody>{''.join(rows)}</tbody></table></div><p>{e(audit['scope'])}</p></section>"""
+
+
 def protocol(data):
     cleared = {(r["cycle"], r.get("stall_step", r["after_step"])) for r in data.get("clear_halt", [])}
     rows = []
@@ -84,6 +104,8 @@ def protocol(data):
     for event in data["transfers"]:
         key = (event["cycle"], event["step"])
         result = event["result"].upper()
+        if "reply_order" in event:
+            result += f" / REPLY {event['reply_order']}"
         if key in cleared:
             result += " / CLEARED"
         pipe = event["endpoint"]
@@ -117,6 +139,8 @@ def render(folder, status, data, rows):
         issues = "".join(f'<li>{source} line {i["line"]} &nbsp; {e(i["message"])}</li>' for i in data["issues"])
         body += f'<section class="failure"><h2>Failure details</h2><code>{e(status.get("error",""))}</code>'
         body += f"<ul>{issues}</ul></section>"
+    if status.get("async"):
+        body += async_report(status["async"])
     if status.get("ethernet"):
         body += ethernet(status["ethernet"])
     if status.get("protocol"):

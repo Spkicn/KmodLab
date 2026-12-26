@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Submit concurrent bulk requests across distinct endpoints, reverse the order of replies and match cancellation by transfer ID.
+- Exercise driver timeouts, retries, disconnect with a pending read and verified module unloads. Use `--cycles N` for up to 32 async sessions per guest.
+- Compare driver-reported URB allocations, releases, submissions and callbacks. Record per-cycle evidence in `async.json` and HTML. Recognize additional kernel diagnostics when available.
+- Add an `async` project template, three virtual device scenarios, a driver guide, a VS Code task and manual CI checks.
+
 ## 0.7.0
 
 - Test virtual USB Ethernet with the `usbnet` project template, a Linux network driver and an independent in-guest frame checker.

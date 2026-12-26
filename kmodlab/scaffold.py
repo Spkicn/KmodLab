@@ -9,6 +9,7 @@ TEMPLATES = {
     "usbnet": HERE.parent / "examples/usbnet/labeth.c",
     "vnet": HERE.parent / "examples/vnet/labnet.c",
     "usb": HERE / "templates/usb.c",
+    "async": HERE.parent / "examples/async/labasync.c",
     "control": HERE.parent / "examples/control/labctrl.c",
     "protocol": HERE.parent / "examples/protocol/labproto.c",
 }
@@ -34,7 +35,8 @@ def create(directory, template, name=None):
         "kmodlab.toml": config,
         ".gitignore": "*.ko\n*.o\n*.mod\n*.mod.c\n.*.cmd\nModule.symvers\nmodules.order\n",
     }
-    scenarios = {"usbnet": ("device", "loss", "corrupt"),
+    scenarios = {"async": ("device", "timeout", "mismatch"),
+                 "usbnet": ("device", "loss", "corrupt"),
                  "control": ("device", "mismatch"), "protocol": ("device", "recovery", "mismatch")}
     for scenario in scenarios.get(template, ()):
         filename = scenario + ".toml"

@@ -4,7 +4,7 @@ Build an out-of-tree Linux kernel module on Windows with WSL2, then load it in a
 
 The [sample Ethernet driver](examples/vnet/) creates a virtual interface called `lab0`. KmodLab checks that the interface exists, brings it up, and brings it back down. You can run the example on one computer without a physical adapter, vendor firmware, or a remote server.
 
-**Version 0.7.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
+**Version 0.8.0** | Ubuntu 26.04 x86_64 | Linux 7.0 generic | [GPL-2.0-only](LICENSE)
 
 ## Run the example
 
@@ -66,6 +66,16 @@ KmodLab loads the module in QEMU, maps its live sections, and stops once when th
 
 Open `report.html` in the run directory for the result, source locations, and guest checkpoints. Reports work offline. See the [debugging guide](docs/debugging.md) for interactive GDB, the VS Code launch configuration, USB transfer traces, and analysis of saved runs.
 
+## Stress asynchronous USB transfers
+
+The [async driver](examples/async/) submits four concurrent requests, handles a timed-out read and disconnects with another read in flight. Each cycle checks the driver's URB counts, unloads the module and verifies its removal.
+
+```powershell
+.\kmodlab.cmd test examples/async/kmodlab.toml --model examples/async/timeout.toml --cycles 5 --usb-trace
+```
+
+Open `report.html` for peak concurrency, reply order and cleanup counts. The [async guide](docs/async.md) explains the driver audit interface, negative test and scope of resource checks.
+
 ## Send and receive Ethernet frames over virtual USB
 
 The [USB Ethernet driver](examples/usbnet/) registers `kml0` inside the guest. A separate checker verifies frame contents through the Linux network stack. KmodLab checks the USB exchanges, interface lifecycle and packet counters.
@@ -125,6 +135,7 @@ From the repository root, create a project in a **new** directory. The Windows l
 | --- | --- |
 | `minimal` (default) | Load a small kernel module and confirm it appears in `/proc/modules`. |
 | `vnet` | Register a virtual Ethernet device and exercise its link state. |
+| `async` | Check concurrent URBs and disconnect cleanup with `--model PATH/timeout.toml --cycles 5`. |
 | `usbnet` | Exchange Ethernet frames on a synthetic USB NIC with `--model PATH/device.toml`. |
 | `control` | Write virtual registers and check device states with `--model PATH/device.toml`. |
 | `protocol` | Exercise a synthetic USB bulk protocol with `--model PATH/device.toml`. Includes recovery and mismatch scenarios. |

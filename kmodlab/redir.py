@@ -5,7 +5,7 @@ import selectors
 import socket
 from struct import Struct, error as StructError, pack
 
-from . import __version__
+from . import __version__, async_usb
 from .model import Replay, Setup
 
 # usbredirproto.h packet numbers and negotiated capabilities.
@@ -34,6 +34,7 @@ def descriptors(model):
 class Backend:
     def __init__(self, model, work, out):
         self.replay = Replay(model)
+        self.batch = async_usb.Batch(self.replay) if model.batch else None
         self.desc = descriptors(model)
         self.path = work / "device.sock"
         self.out = out
@@ -61,13 +62,18 @@ class Backend:
             self.stream.close()
         self.endpoint.close()
         self.path.unlink(missing_ok=True)
-        (self.out / "protocol.json").write_text(json.dumps(self.replay.summary(), indent=2) + "\n")
+        summary = self.replay.summary()
+        if self.batch:
+            summary["async"] = self.batch.summary()
+        (self.out / "protocol.json").write_text(json.dumps(summary, indent=2) + "\n")
 
     def send(self, kind, body=b"", ident=0):
         self.stream.sendall(self.header.pack(kind, len(body), ident) + body)
 
     def plug(self):
         self.replay.begin()
+        if self.batch:
+            self.batch.start()
         self.configuration = 0
         model = self.replay.model
         vid, pid = (int(x, 16) for x in model.identity.split(":"))
@@ -84,6 +90,8 @@ class Backend:
 
     def remove(self):
         self.replay.complete()
+        if self.batch:
+            self.batch.remove()
         self.send(DISCONNECT)
 
     def read(self, selector):
@@ -117,6 +125,8 @@ class Backend:
         elif self.header is SHORT:
             raise RuntimeError("Expected a usbredir greeting first.")
         elif kind == RESET:
+            if self.batch and self.batch.pending:
+                self.replay.fail("bus reset with pending async requests")
             self.configuration = 0
             self.replay.halted.clear()
         elif kind in (SET_CONFIG, GET_CONFIG):
@@ -152,8 +162,17 @@ class Backend:
             step = self.replay.transfer(ep, length, body[DATA.size:])
             actual = 0 if step.stall else len(step.data)
             response = DATA.pack(ep, STALL if step.stall else 0, actual, stream, 0)
-            self.send(BULK, response + (step.data if ep & 128 else b""), ident)
-            self.log_transfer(step, actual)
+            response += step.data if ep & 128 else b""
+            if self.batch:
+                for key, reply in self.batch.accept(ident, response):
+                    self.send(BULK, reply, key)
+                print(f"Async {self.replay.cycle}.{self.replay.index} {step.label} "
+                      f"pending={len(self.batch.pending)} phase={self.batch.phase}", flush=True)
+            else:
+                self.send(BULK, response, ident)
+                self.log_transfer(step, actual)
+        elif kind == CANCEL and self.batch:
+            self.batch.cancel(ident)
         elif kind not in (CANCEL, DISCONNECTED):
             raise RuntimeError(f"Unsupported usbredir packet type {kind}.")
 

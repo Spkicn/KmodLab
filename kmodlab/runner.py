@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import debugger, diagnostics, ethernet, guest, sdk, usb
+from . import async_usb, debugger, diagnostics, ethernet, guest, sdk, usb
 from .report import matrix as report_html
 from .project import load_order, validate_log
 
@@ -84,6 +84,8 @@ def initramfs(project, ko, work, version, env):
     write_lines(root / "checks", project.sysfs)
     write_lines(root / "interface", [project.interface] if project.interface else [])
     opts = project.usb
+    if opts.asynchronous:
+        write_lines(root / "async-cycles", [str(opts.sessions)])
     if opts.model and opts.model.network:
         net = opts.model.network
         check = work / "checker"
@@ -146,6 +148,10 @@ def run_one(action, project, out, release, offline):
     def save():
         if (out / "protocol.json").is_file():
             status["protocol"] = json.loads((out / "protocol.json").read_text())
+            if project.usb.asynchronous:
+                status["async"] = async_usb.evidence(
+                    project.usb.model.batch, project.usb.sessions, diagnostics.read(out / "serial.log"),
+                    status["protocol"]["async"])
         if project.usb.model and project.usb.model.network and (out / "serial.log").is_file():
             serial = diagnostics.read(out / "serial.log")
             status["ethernet"] = ethernet.evidence(project.usb.model.network, project.interface, serial)

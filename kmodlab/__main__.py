@@ -65,6 +65,7 @@ def arguments():
             group.add_argument("--model", metavar="FILE", help="Run a virtual USB scenario and require binding.")
             group.add_argument("--usb-tablet", action="store_true", help="Use QEMU's virtual USB tablet.")
             child.add_argument("--windows-bus", metavar="BUSID", help="Temporarily attach a shared Windows device.")
+            child.add_argument("--cycles", type=int, help="Run 1 to 32 async USB load and unload cycles.")
             child.add_argument("--replug", action="store_true", help="Unplug and reconnect once in the guest.")
             child.add_argument("--require-bound", action="store_true", help="Require a USB interface bound to the module.")
             child.add_argument("--live", action="store_true", help="Stream the guest serial log.")
@@ -103,6 +104,10 @@ def main():
             return f"{len(items)} {noun}{'' if len(items) == 1 else 's'}"
 
         mode = count(spec.steps, "step")
+        if spec.batch:
+            print(f"{spec.name} ({spec.identity}): {spec.batch.width} concurrent bulk requests, "
+                  f"timeout retry={bool(spec.batch.timeout)}, disconnect with pending IN")
+            return
         if spec.network:
             print(f"{spec.name} ({spec.identity}): Ethernet, {count(spec.network.plan, 'frame')}, "
                   f"{spec.network.size} bytes, MTU {spec.network.mtu}")
@@ -121,7 +126,7 @@ def main():
     elif args.action == "init":
         path = scaffold.create(config_path(args.directory, base), args.template, args.name)
         print(f"Created {args.template} project: {path.parent}")
-        suffix = f' --model "{path.parent / "device.toml"}"' if args.template in ("protocol", "control", "usbnet") else ""
+        suffix = f' --model "{path.parent / "device.toml"}"' if args.template in ("protocol", "control", "usbnet", "async") else ""
         if "KMODLAB_CALLER" in os.environ:
             config = subprocess.check_output(["wslpath", "-w", path], text=True).strip()
             if suffix:
@@ -153,9 +158,14 @@ def main():
         if args.action == "test":
             opts = usb.Options(args.usb or "", args.windows_bus or "", args.usb_tablet,
                                args.replug, args.require_bound, args.live,
-                               model.load(config_path(args.model, base)) if args.model else None)
+                               model.load(config_path(args.model, base)) if args.model else None, args.cycles)
             if opts.identity and not opts.virtual and (len(releases) != 1 or args.all_cached):
                 raise ValueError("Select one kernel for physical USB tests. Use -k to override a matrix.")
+            if opts.asynchronous:
+                if project.interface:
+                    raise ValueError("Async teardown tests cannot run network interface checks.")
+                if opts.sessions > 1 and (args.break_at or args.wait_gdb):
+                    raise ValueError("Use a single async cycle with GDB. Reloading changes module addresses.")
             if opts.model and opts.model.network:
                 if not project.interface or project.interface in (".", "..", "lo"):
                     raise ValueError("An Ethernet model requires test.interface for the USB network device.")

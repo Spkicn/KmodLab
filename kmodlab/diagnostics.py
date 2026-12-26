@@ -8,7 +8,9 @@ import subprocess
 
 from . import report
 
-FAULT = re.compile(r"\b(?:Kernel panic|BUG:|Oops:|WARNING:|KML_FAIL\b)[^\r\n]*")
+FAULT = re.compile(r"\b(?:Kernel panic|BUG:|Oops:|WARNING:|KML_FAIL\b|KASAN:|KMSAN:|"
+                   r"refcount_t: (?:underflow|saturated)|kmemleak: [1-9]\d* new suspected memory leaks?)"
+                   r"[^\r\n]*")
 FRAME = re.compile(r"([\w.]+)\+0x([a-fA-F0-9]+)/0x[a-fA-F0-9]+\s+\[([\w-]+)(?:\s[^]]*)?\]")
 URB = re.compile(r"KML_URB (\d+) ([SCE]) ([BCIZ][io]:\d+:\d+:\d+) (s|-?\d+(?::-?\d+)*) (\d+)")
 FIELDS = ("time_us", "event", "pipe", "status", "length")
@@ -91,6 +93,9 @@ def analyze(folder, status):
             writer.writerows(rows)
     evidence = {"events": events, "issues": issues, "frames": [], "breakpoints": hits,
                 "usb_records": len(rows), "usb_limit_reached": len(rows) == 256}
+    if audit := status.get("async"):
+        evidence["async"] = audit
+        (folder / "async.json").write_text(json.dumps(audit, indent=2) + "\n")
     if network := status.get("ethernet"):
         evidence["ethernet"] = network
         (folder / "ethernet.json").write_text(json.dumps(network, indent=2) + "\n")

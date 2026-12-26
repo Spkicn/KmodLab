@@ -5,6 +5,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import async_usb
 from .diagnostics import FAULT
 from .releases import check_release
 from .usb import Options
@@ -104,18 +105,23 @@ def validate_log(log, version, project, modules):
     markers = [f"KML_KERNEL {version}", *(f"KML_LOADED {m}" for m in modules)]
     net = project.usb.model and project.usb.model.network
     for marker in project.usb.markers():
+        if project.usb.asynchronous and marker == "KML_USB_REMOVE":
+            markers.extend(f"KML_EXISTS {p}" for p in project.sysfs)
         if net and marker == "KML_USB_ABSENT":
             markers.append(f"KML_NET_REMOVED {project.interface}")
         markers.append(marker)
         if net and marker == "KML_USB_BOUND":
             markers.extend(net.markers(project.interface))
-    markers.extend(f"KML_EXISTS {p}" for p in project.sysfs)
+    if not project.usb.asynchronous:
+        markers.extend(f"KML_EXISTS {p}" for p in project.sysfs)
     if project.interface and not net:
         markers.append("KML_LINK_CYCLE " + project.interface)
     markers.append("KML_CHECKS_DONE")
     fault = FAULT.search(log)
     if fault:
         raise RuntimeError(f"Guest failure: {fault[0]}")
+    if project.usb.asynchronous:
+        async_usb.validate(project.usb.model.batch, project.usb.sessions, log)
     if net:
         expected = net.markers(project.interface)[1]
         observed = [line for line in log.splitlines() if line.startswith("KML_NET_STATS ")]

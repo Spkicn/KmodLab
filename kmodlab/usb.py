@@ -27,12 +27,24 @@ class Options:
     require_bound: bool = False
     live: bool = False
     model: Model | None = None
+    cycles: int | None = None
+
+    @property
+    def asynchronous(self):
+        return bool(self.model and self.model.batch)
+
+    @property
+    def sessions(self):
+        return self.cycles or (1 + int(self.replug))
 
     @property
     def virtual(self):
         return self.tablet or self.model is not None
 
     def __post_init__(self):
+        if self.cycles is not None and (not self.asynchronous or self.replug or
+                                        type(self.cycles) is not int or not 1 <= self.cycles <= 32):
+            raise ValueError("--cycles requires an async model and a count in 1..32 without --replug.")
         if self.model:
             if self.identity or self.tablet or self.busid:
                 raise ValueError("A USB model cannot be combined with another device.")
@@ -57,6 +69,15 @@ class Options:
         present = [f"KML_USB_PRESENT {self.identity}"]
         if self.require_bound:
             present.append("KML_USB_BOUND")
+        if self.asynchronous:
+            rows = ["KML_USB_READY"]
+            audit = " ".join(map(str, self.model.batch.expected()))
+            for cycle in range(1, self.sessions + 1):
+                if cycle > 1:
+                    rows.append(f"KML_ASYNC_NEXT {cycle}")
+                rows.extend(present + ["KML_USB_REMOVE", "KML_USB_ABSENT",
+                                       f"KML_ASYNC_AUDIT {cycle} {audit}", f"KML_UNLOADED {cycle}"])
+            return rows
         if self.replug:
             return ["KML_USB_READY"] + present + ["KML_USB_REMOVE", "KML_USB_ABSENT"] + present
         return ["KML_USB_READY"] + present

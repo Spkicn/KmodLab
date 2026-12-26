@@ -30,6 +30,15 @@
       "problemMatcher": []
     },
     {
+      "label": "KmodLab: Stress asynchronous USB",
+      "type": "shell",
+      "command": "python3 -m kmodlab test examples/async/kmodlab.toml --model examples/async/timeout.toml --cycles 5 --usb-trace",
+      "windows": { "command": ".\\kmodlab.cmd test examples/async/kmodlab.toml --model examples/async/timeout.toml --cycles 5 --usb-trace" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
       "label": "KmodLab: Test USB Ethernet",
       "type": "shell",
       "command": "python3 -m kmodlab test examples/usbnet/kmodlab.toml --model examples/usbnet/loss.toml --replug --usb-trace",

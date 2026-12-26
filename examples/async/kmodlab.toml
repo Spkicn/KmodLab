@@ -1,0 +1,6 @@
+[module]
+name = "labasync"
+
+[test]
+alias_prefix = "usb:vF055p0008"
+timeout = 120

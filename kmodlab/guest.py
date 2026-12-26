@@ -82,6 +82,9 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                     raise RuntimeError(f"Guest timed out after {timeout} seconds. See serial.log.")
                 if backend and any(key.fileobj is backend.stream for key, _ in ready):
                     backend.read(selector)
+                    if state == "await-read" and backend.batch.phase == "armed":
+                        backend.remove()
+                        state = "removed"
                     if not any(key.fileobj is proc.stdout for key, _ in ready):
                         continue
                 chunk = os.read(proc.stdout.fileno(), 65536)
@@ -96,6 +99,8 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                     line = raw.rstrip(b"\r").decode(errors="replace")
                     if options.live or (line.startswith("KML_") and not line.startswith("KML_URB ")):
                         print(line, flush=True)
+                    if options.asynchronous and (fault := FAULT.search(line)):
+                        raise RuntimeError(f"Guest failure: {fault[0]}")
                     if debug:
                         debug.marker(line, proc.stdin, deadline)
                     if not options.identity:
@@ -108,13 +113,21 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                             raise RuntimeError("USB device changed while the guest was booting.")
                         monitor.command("device_add", **usb.qemu_device(options, device))
                         state = "connected"
-                    elif options.replug and line == "KML_USB_REMOVE" and state == "connected":
+                    elif options.asynchronous and line.startswith("KML_ASYNC_NEXT ") and state == "removed":
+                        if backend.replay.cycle >= options.sessions:
+                            raise RuntimeError("Extra async USB session.")
+                        backend.plug()
+                        state = "connected"
+                    elif (options.replug or options.asynchronous) and line == "KML_USB_REMOVE" and state == "connected":
+                        if backend and backend.batch and backend.batch.phase != "armed":
+                            state = "await-read"
+                            continue
                         if backend:
                             backend.remove()
                         else:
                             monitor.remove()
                         state = "removed"
-                    elif options.replug and line == "KML_USB_ABSENT" and state == "removed":
+                    elif options.replug and not options.asynchronous and line == "KML_USB_ABSENT" and state == "removed":
                         if backend:
                             backend.plug()
                             state = "reconnected"
@@ -133,7 +146,9 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                     if fault:
                         raise RuntimeError(f"Guest failure: {fault[0]}")
                 backend.replay.complete()
-                if backend.replay.cycle != 1 + int(options.replug):
+                if backend.batch and backend.batch.phase != "removed":
+                    raise RuntimeError("Async USB device did not disconnect.")
+                if backend.replay.cycle != options.sessions:
                     raise RuntimeError("Incorrect number of protocol sessions.")
             if proc.returncode:
                 raise RuntimeError(f"QEMU exited with status {proc.returncode}. See serial.log.")

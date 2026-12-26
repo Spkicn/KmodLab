@@ -91,6 +91,26 @@ jobs:
           cat corrupt.log
           test "$result" = 1
           grep -F "Ethernet frame 5 mismatch at byte 127" corrupt.log
+      - name: Verify async USB cancellation, disconnect and repeated unload
+        run: |
+          python3 -m kmodlab init demo-async --template async
+          python3 -m kmodlab test demo-async/kmodlab.toml --model demo-async/device.toml --offline
+          python3 -m kmodlab test examples/async/kmodlab.toml --model examples/async/timeout.toml --cycles 3 --usb-trace --offline
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(next(Path("runs").glob("labasync-*/async.json")).read_text())
+          assert data["pending"] == 0 and data["unloaded"] == 3
+          for row in data["sessions"]:
+              assert row["peak_pending"] == 4 and row["counts_match"] and row["unloaded"]
+              assert row["cancelled"] == row["disconnected"] == 1
+              assert row["driver"]["callbacks"] == 6 and row["driver"]["retries"] == 1
+          PY
+          result=0
+          python3 -m kmodlab test demo-async/kmodlab.toml --model demo-async/mismatch.toml --offline > mismatch-async.log 2>&1 || result=$?
+          cat mismatch-async.log
+          test "$result" = 1
+          grep -F "Async data mismatch on 0x84" mismatch-async.log
       - name: Test generated projects offline
         run: |
           for template in minimal usb vnet; do
@@ -107,6 +127,7 @@ jobs:
             runs/**/matrix.json
             runs/**/report.html
             runs/**/diagnostics.json
+            runs/**/async.json
             runs/**/ethernet.json
             runs/**/protocol.json
             runs/**/usb-trace.csv
