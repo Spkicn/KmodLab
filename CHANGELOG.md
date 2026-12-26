@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0 (unreleased beta)
+
+- Pin local firmware by name and SHA-256. Verify the files on the host and in the guest, show evidence in reports and compare verified file sets. Exercise the kernel firmware loader with a synthetic fixture.
+- Check a physical USB target with `usb --check` before sharing or attachment. Block passthrough for active network adapters and show Windows USB filter warnings during preflight.
+- Optionally require a guest device node or sysfs path at each USB binding, including replug.
+
 ## 0.9.0
 
 - Build and cache private Linux 7.0 guests with matching Kbuild trees, KASAN, kmemleak and Lockdep. Support named configurations and offline reuse.

@@ -27,6 +27,8 @@ jobs:
           apt-get install -y --no-install-recommends python3 curl ca-certificates binutils kmod bc perl libelf1t64 libgnutls30t64 libglib2.0-0t64 libseccomp2 libudev1 libcurl3t64-gnutls libpython3.14
       - name: Run the virtual Ethernet example
         run: python3 -m kmodlab test --break-at lab_open
+      - name: Check a synthetic file with the kernel firmware loader
+        run: python3 -m kmodlab test examples/firmware/kmodlab.toml --firmware-dir examples/firmware/files --offline
       - name: Verify the virtual USB driver before and after hotplug
         run: python3 -m kmodlab test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --offline
       - name: Test virtual USB protocol and endpoint recovery

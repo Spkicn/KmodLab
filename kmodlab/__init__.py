@@ -1,2 +1,2 @@
 """Test out-of-tree Linux modules in a disposable QEMU guest."""
-__version__ = "0.9.0"
+__version__ = "0.10.0"

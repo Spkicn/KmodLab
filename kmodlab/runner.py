@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import async_usb, custom, debugger, diagnostics, ethernet, guest, sdk, usb
+from . import async_usb, custom, debugger, diagnostics, ethernet, firmware, guest, sdk, usb
 from .releases import is_custom
 from .report import matrix as report_html
 from .project import load_order, validate_log
@@ -47,7 +47,7 @@ def write_lines(path, values):
     path.write_text("".join(x + "\n" for x in values))
 
 
-def initramfs(project, ko, work, version, env):
+def initramfs(project, ko, work, version, env, payloads=None):
     root = work / "root"
     for sub in ("bin", "proc", "sys", "dev", "lib/firmware"):
         (root / sub).mkdir(parents=True)
@@ -57,6 +57,8 @@ def initramfs(project, ko, work, version, env):
     (root / "bin/sh").symlink_to("busybox")
     for f in (sdk.SDK / "lib/firmware").glob("regulatory.db*"):
         shutil.copy(f, root / "lib/firmware")
+    if payloads:
+        firmware.install(root, project.firmware, payloads)
     modules = sdk.target_root(version) / "usr/lib/modules" / version / "kernel"
     index = {p.name.removesuffix(".zst").removesuffix(".ko").replace("-", "_"): p
              for p in modules.rglob("*.ko*") if p.name.endswith((".ko", ".ko.zst"))}
@@ -108,6 +110,8 @@ def initramfs(project, ko, work, version, env):
         plan = net.plan.replace("C", "E")
         write_lines(root / "ethernet", [f"{project.interface} {net.mac} {net.mtu} {net.size} {plan}"])
     if opts.identity:
+        if project.usb_ready:
+            write_lines(root / "usb-ready-path", [project.usb_ready])
         write_lines(root / "usb-check", [f"{opts.identity} {project.module} "
                                          f"{int(opts.require_bound)} {int(opts.replug)}"])
     files = [".", *(str(f.relative_to(root)) for f in sorted(root.rglob("*")))]
@@ -172,6 +176,16 @@ def run_one(action, project, out, release, offline):
 
     save()
     try:
+        payloads = None
+        if action == "test" and project.firmware_dir is not None:
+            status["stage"] = "firmware"
+            save()
+            payloads = firmware.verify(project.firmware_dir, project.firmware)
+            status["firmware"] = [{"name": name, "sha256": digest, "bytes": len(payloads[name])}
+                                  for name, digest in project.firmware]
+            print(f"Host verified {len(payloads)} firmware file(s).", flush=True)
+            status["stage"] = "setup"
+            save()
         version = sdk.setup(release, offline)
         status["kernel"] = version
         config = sdk.target_root(version) / "boot" / f"config-{version}"
@@ -191,7 +205,8 @@ def run_one(action, project, out, release, offline):
             if action == "test":
                 status["stage"] = "initramfs"
                 save()
-                order = initramfs(project, ko, work, version, env)
+                order = initramfs(project, ko, work, version, env, payloads)
+                del payloads
                 opts = project.usb
                 if opts.identity:
                     status["usb"] = {"identity": opts.identity, "virtual": opts.virtual,

@@ -182,6 +182,7 @@ def differences(before, after):
                         "before": left, "after": right, "change": change,
                         "model_changed": paired and (old.get("protocol", {}).get("sha256") !=
                                                      new.get("protocol", {}).get("sha256")),
+                        "firmware_changed": paired and old.get("firmware", []) != new.get("firmware", []),
                         "module_changed": paired and old.get("sha256") != new.get("sha256")})
     return changes
 
@@ -196,7 +197,7 @@ def compare(before, after):
         label = row["case"] or row["module"]
         print(f"{label} {row['kernel']}: {row['change']}")
         tone = {"regressed": "bad", "missing": "bad", "fixed": "ok", "unchanged": "muted"}.get(row["change"], "")
-        digests = ", ".join(k for k in ("model", "module") if row[k + "_changed"]) or "-"
+        digests = ", ".join(k for k in ("model", "module", "firmware") if row[k + "_changed"]) or "-"
         cells = (row["case"] or "-", row["module"], row["kernel"], row["before"] or "-", row["after"] or "-")
         cells_html = "".join(f"<td>{report.e(v)}</td>" for v in cells)
         rows.append(f'<tr>{cells_html}<td class="{tone}">{report.e(row["change"])}</td>'

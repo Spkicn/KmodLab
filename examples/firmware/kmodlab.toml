@@ -1,0 +1,6 @@
+[module]
+name = "labfw"
+source = "driver"
+
+[firmware]
+"kmodlab/message.txt" = "8d762cd2f2c91950a2908745d8c32604382e60bf0f75c3fce4e6269faa6a5f8a"

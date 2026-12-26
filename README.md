@@ -1,6 +1,6 @@
 # <img src="docs/assets/mark.svg" width="36" height="36" alt=""> KmodLab
 
-[![Version 0.9.0 beta](docs/assets/version.svg)](CHANGELOG.md)
+[![Version 0.10.0 beta](docs/assets/version.svg)](CHANGELOG.md)
 [![License GPL-2.0-only](docs/assets/license.svg)](LICENSE)
 
 Build and debug Linux kernel modules on Windows with WSL2 or on Ubuntu. KmodLab compiles your driver against a selected kernel, boots that kernel in a disposable QEMU guest and saves the results locally.
@@ -156,6 +156,16 @@ Pass the configuration file to the launcher.
 
 This checks that the module builds and loads. Add sysfs or interface checks if the driver exposes those resources without physical hardware. See the [configuration and troubleshooting guide](docs/usage.md) for details.
 
+## Check local firmware and USB readiness
+
+Run the [firmware loader example](docs/firmware.md) without hardware. The guest verifies a synthetic file and a real module reads it through `request_firmware()`.
+
+```powershell
+.\kmodlab.cmd test examples/firmware/kmodlab.toml --firmware-dir examples/firmware/files
+```
+
+For physical devices, use the [read-only USB check](docs/usb.md#physical-devices-on-windows) before passthrough. A project can also require a guest device node after each binding.
+
 ## Commands
 
 | Command | What it does |
@@ -164,6 +174,7 @@ This checks that the module builds and loads. Add sysfs or interface checks if t
 | `suite FILE [--all-cached] [--kmemleak]` | Tests virtual scenarios across selected kernels. |
 | `compare BEFORE AFTER` | Compares saved results and writes a report under AFTER. |
 | `model FILE` | Validates a virtual USB scenario without starting QEMU. |
+| `usb --check VID:PID [--windows-bus BUSID] [--json]` | Checks device selection and network use without attaching the device. |
 | `usb [--json]` | Lists Windows devices through usbipd-win and Linux devices through sysfs. |
 | `gdb` | Attaches to a test started with `--wait-gdb`. |
 | `analyze DIR` | Rebuilds diagnostic files and reports for a completed run, matrix or suite. |
@@ -173,7 +184,7 @@ This checks that the module builds and loads. Add sysfs or interface checks if t
 | `use RELEASE` | Sets the default guest kernel for the current Linux user. |
 | `setup [--model] [--usb] [--gdb]` | Prepares the SDK and optional virtual USB, physical USB or GDB dependencies. |
 | `build [config]` | Builds the module in a temporary directory and checks its name, kernel release, and optional device alias. |
-| `test [config] [--kmemleak]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
+| `test [config] [--firmware-dir DIR] [--kmemleak]` | Builds the module, resolves dependencies, boots QEMU, and verifies the guest checks. |
 
 Both `build` and `test` default to [the sample configuration](examples/vnet/kmodlab.toml). Run any command with `--help` for its usage.
 

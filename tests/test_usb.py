@@ -50,6 +50,30 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(public[0]["identity"], "1234:abcd")
         self.assertNotIn("private", str(public))
 
+    def test_linux_network_flags_follow_usb_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            net = root / "net"
+            device = usb.Device("1234:abcd", 1, 2, "1-2", "")
+            for port in ("1-2", "1-20"):
+                interface = root / port / f"{port}:1.0"
+                interface.mkdir(parents=True)
+                nic = net / port
+                nic.mkdir(parents=True)
+                (nic / "device").symlink_to(interface)
+                (nic / "flags").write_text("0x1003")
+            self.assertTrue(usb.linux_network_active(device, net, root))
+            (net / "1-2/flags").write_text("0x1002")
+            self.assertFalse(usb.linux_network_active(device, net, root))
+
+    def test_windows_query_fails_closed(self):
+        with patch.object(subprocess, "check_output", side_effect=[b"up\r\n", b"idle\r\n", b"", OSError()]):
+            self.assertTrue(usb.windows_network_active("1234:abcd"))
+            self.assertFalse(usb.windows_network_active("1234:abcd"))
+            for _ in range(2):
+                with self.assertRaises(RuntimeError):
+                    usb.windows_network_active("1234:abcd")
+
     def test_device_address_and_id_are_pinned(self):
         opts = usb.Options("1234:ABCD")
         device = usb.Device(opts.identity, 2, 17, "2-1", "")
@@ -73,9 +97,11 @@ class AttachmentTests(unittest.TestCase):
         self.enterContext(redirect_stdout(io.StringIO()))
         self.opts = usb.Options("1234:abcd", "1-3")
         self.row = {"busid": "1-3", "identity": "1234:abcd", "shared": True,
-                    "attached": False, "share": "owned"}
+                    "attached": False, "share": "owned", "forced": False}
         self.enterContext(patch.object(usb, "usbipd", return_value="usbipd.exe"))
         self.enterContext(patch.object(usb, "devices", return_value=[]))
+        self.win_active = self.enterContext(patch.object(usb, "windows_network_active", return_value=False))
+        self.linux_active = self.enterContext(patch.object(usb, "linux_network_active", return_value=False))
         self.wait = self.enterContext(patch.object(usb, "wait_device"))
         self.states = self.enterContext(patch.object(usb, "windows_devices"))
         self.states.side_effect = [[self.row], [dict(self.row, attached=True)]]
@@ -89,6 +115,42 @@ class AttachmentTests(unittest.TestCase):
             with self.subTest(values=values), self.assertRaises(RuntimeError):
                 usb.check_windows(self.opts, [dict(self.row, **values)])
         self.call.assert_not_called()
+
+    def test_preflight_does_not_modify_ownership_or_leak_identifiers(self):
+        self.call.return_value.stderr = b"USB filter 'FilterA'\nprivate device serial\nUSB filter 'FilterA'"
+        self.states.side_effect = [[dict(self.row, product="private", shared=False)]]
+        self.win_active.return_value = True
+        with redirect_stdout(io.StringIO()) as stream:
+            self.assertFalse(usb.preflight(self.opts, True))
+        data = json.loads(stream.getvalue())
+        self.assertEqual(self.commands(), ["list"])
+        self.assertNotIn("private", stream.getvalue())
+        self.assertNotIn("owned", stream.getvalue())
+        self.assertEqual(len(data["issues"]), 2)
+        self.assertEqual(len(data["warnings"]), 1)
+        self.assertTrue(data["network_active"])
+        self.assertFalse(data["ready"])
+
+    def test_idle_preflight_does_not_attach(self):
+        self.call.return_value.stderr = b""
+        self.assertTrue(usb.preflight(self.opts))
+        self.assertTrue(usb.preflight(usb.Options(self.opts.identity)))
+        self.assertEqual(self.commands(), ["list"])
+        self.linux_active.return_value = True
+        self.assertFalse(usb.preflight(usb.Options(self.opts.identity)))
+
+    def test_active_windows_adapter_blocks_attachment(self):
+        self.win_active.return_value = True
+        with self.assertRaisesRegex(RuntimeError, "Windows network"), usb.physical(self.opts):
+            self.fail("Active device attached")
+        self.call.assert_not_called()
+
+    def test_active_linux_adapter_detaches_only_our_attachment(self):
+        self.linux_active.return_value = True
+        for opts in (usb.Options(self.opts.identity), self.opts):
+            with self.assertRaisesRegex(RuntimeError, "Linux USB"), usb.physical(opts):
+                self.fail("Active device passed through")
+        self.assertEqual(self.commands(), ["attach", "detach"])
 
     def test_detach_on_failure_or_interrupt(self):
         with self.assertRaises(KeyboardInterrupt), usb.physical(self.opts):
@@ -130,6 +192,21 @@ class GuestTests(unittest.TestCase):
         for index in range(2, 9):
             with self.subTest(index=index), self.assertRaises(RuntimeError):
                 validate_log("\n".join(lines[:index] + lines[index + 1:]), "7", cfg, ["demo"])
+
+    def test_ready_path_required_for_each_binding(self):
+        opts = usb.Options(tablet=True, require_bound=True, replug=True)
+        cfg = Project(Path("."), "demo", usb=opts, usb_ready="/dev/demo")
+        lines = ["KML_KERNEL 7", "KML_LOADED demo"]
+        for marker in opts.markers():
+            lines.append(marker)
+            if marker == "KML_USB_BOUND":
+                lines.append("KML_USB_READY_PATH /dev/demo")
+        lines.append("KML_CHECKS_DONE")
+        validate_log("\n".join(lines), "7", cfg, ["demo"])
+        for index, line in enumerate(lines):
+            if line.startswith("KML_USB_READY_PATH"):
+                with self.assertRaisesRegex(RuntimeError, "marker"):
+                    validate_log("\n".join(lines[:index] + lines[index + 1:]), "7", cfg, ["demo"])
 
     def test_qmp_deletion_event_before_command_reply(self):
         left, right = socket.socketpair()

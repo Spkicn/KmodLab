@@ -164,6 +164,18 @@ def render(folder, status, data, rows):
     body = facts([("Stage", status["stage"]), ("Modules", len(status.get("modules", []))),
                   ("Breakpoints hit", len(data["breakpoints"])), ("USB events", len(rows))])
     body += findings(status, data)
+    if files := status.get("firmware"):
+        events = set(data["events"])
+        entries = []
+        for item in files:
+            checked = f"KML_FIRMWARE_OK {item['name']}" in events
+            cells = (item["name"], item["bytes"], item["sha256"], "Verified" if checked else "Unconfirmed")
+            entries.append("<tr>" + "".join(f"<td>{e(value)}</td>" for value in cells) + "</tr>")
+        body += f"""<section><h2>Local firmware</h2>
+        <p>Host SHA-256 verified. Guest verification checks the files before module loading.
+        A device may still reject or never request them.</p>
+        <div class="scroll"><table><thead><tr><th>Guest name</th><th>Bytes</th><th>SHA-256</th>
+        <th>Guest</th></tr></thead><tbody>{''.join(entries)}</tbody></table></div></section>"""
     if settings := status.get("instrumentation"):
         names = {"kasan": "KASAN", "kmemleak": "kmemleak", "lockdep": "Lockdep"}
 

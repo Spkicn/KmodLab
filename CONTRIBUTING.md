@@ -33,6 +33,8 @@ python3 -m kmodlab test examples/vnet/failure.local.toml
 
 Expect a nonzero exit code. In the new run directory, check that `status.json` records `failed` at the `boot` stage and names the missing path. Git ignores files ending in `.local.toml`.
 
+For [firmware changes](docs/firmware.md), run `python3 -m kmodlab test examples/firmware/kmodlab.toml --firmware-dir examples/firmware/files`. Check the kernel loader message in `serial.log` and verify that changing the fixture in a temporary copy fails at stage `firmware`.
+
 For USB or guest-supervision changes, run the virtual fixture as well.
 
 ```bash

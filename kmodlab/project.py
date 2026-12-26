@@ -5,7 +5,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import async_usb
+from . import async_usb, firmware
 from .diagnostics import FAULT
 from .releases import check_release
 from .usb import Options
@@ -25,6 +25,9 @@ class Project:
     wait_gdb: bool = False
     usb_trace: bool = False
     kmemleak: bool = False
+    firmware: tuple[tuple[str, str], ...] = ()
+    firmware_dir: Path | None = None
+    usb_ready: str = ""
 
     @property
     def module(self):
@@ -39,9 +42,9 @@ def parse(path):
     kernel = doc.get("kernel", {})
     if not all(isinstance(table, dict) for table in (mod, test, kernel)):
         raise ValueError("[module], [test] and [kernel] must be TOML tables.")
-    unknown = ((doc.keys() - {"module", "test", "kernel"}) | (mod.keys() - {"name", "source"})
+    unknown = ((doc.keys() - {"module", "test", "kernel", "firmware"}) | (mod.keys() - {"name", "source"})
                | (kernel.keys() - {"releases"})
-               | (test.keys() - {"interface", "sysfs", "timeout", "alias_prefix"}))
+               | (test.keys() - {"interface", "sysfs", "timeout", "alias_prefix", "usb_ready"}))
     if unknown:
         raise ValueError(f"Unknown configuration keys: {', '.join(sorted(unknown))}")
     name = mod.get("name", "")
@@ -71,14 +74,21 @@ def parse(path):
     releases = kernel.get("releases", [])
     if not isinstance(releases, list) or ("releases" in kernel and not releases):
         raise ValueError("kernel.releases must be a nonempty list of Ubuntu kernel releases.")
+    ready = test.get("usb_ready", "")
+    if not isinstance(ready, str) or (ready and (
+            not re.fullmatch(r"/(?:dev|sys)/[\w:.+-]+(?:/[\w:.+-]+)*", ready, re.ASCII)
+            or any(part in (".", "..") for part in ready.split("/")))):
+        raise ValueError("test.usb_ready must be a guest path under /dev/ or /sys/.")
+    files = firmware.manifest(doc["firmware"]) if "firmware" in doc else ()
     return Project(source, name, tuple(checks), iface, alias, timeout,
-                   tuple(check_release(k) for k in releases))
+                   tuple(check_release(k) for k in releases), firmware=files, usb_ready=ready)
 
 
-def config_path(value, base=Path(".")):
+def config_path(value, base=Path("."), *, resolve=True):
     if re.match(r"^[A-Za-z]:[\\/]", value):
         value = subprocess.check_output(["wslpath", "-u", value], text=True).strip()
-    return (base / value.replace("\\", "/")).resolve()
+    path = base / value.replace("\\", "/")
+    return path.resolve() if resolve else path.absolute()
 
 
 def load_order(target, dependencies):
@@ -103,6 +113,12 @@ def load_order(target, dependencies):
 
 
 def validate_device(project, opts):
+    if project.firmware_dir is not None and not project.firmware:
+        raise ValueError("--firmware-dir needs a [firmware] table with pinned SHA-256 digests.")
+    if opts.identity and not opts.virtual and project.firmware and project.firmware_dir is None:
+        raise ValueError("Physical USB tests with [firmware] require --firmware-dir DIR.")
+    if opts.identity and project.usb_ready and not opts.require_bound:
+        raise ValueError("test.usb_ready requires --require-bound for USB tests.")
     if opts.asynchronous and project.interface:
         raise ValueError("Async teardown tests cannot run network interface checks.")
     if opts.model and opts.model.network:
@@ -113,9 +129,12 @@ def validate_device(project, opts):
 
 
 def validate_log(log, version, project, modules):
-    markers = [f"KML_KERNEL {version}", *(f"KML_LOADED {m}" for m in modules)]
+    markers = [f"KML_KERNEL {version}"]
+    if project.firmware_dir is not None:
+        markers.extend(f"KML_FIRMWARE_OK {name}" for name, _ in project.firmware)
     if project.kmemleak:
-        markers.insert(1, "KML_KMEMLEAK_READY")
+        markers.append("KML_KMEMLEAK_READY")
+    markers.extend(f"KML_LOADED {m}" for m in modules)
     net = project.usb.model and project.usb.model.network
     for marker in project.usb.markers():
         if project.usb.asynchronous and marker == "KML_USB_REMOVE":
@@ -123,6 +142,8 @@ def validate_log(log, version, project, modules):
         if net and marker == "KML_USB_ABSENT":
             markers.append(f"KML_NET_REMOVED {project.interface}")
         markers.append(marker)
+        if project.usb_ready and marker == "KML_USB_BOUND":
+            markers.append(f"KML_USB_READY_PATH {project.usb_ready}")
         if net and marker == "KML_USB_BOUND":
             markers.extend(net.markers(project.interface))
     if not project.usb.asynchronous:

@@ -109,8 +109,10 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                     if line == "KML_USB_READY" and state == "initial":
                         sock.connect(str(endpoint))
                         monitor = Monitor(sock)
-                        if not options.virtual and usb.wait_device(options.identity, 0) != device:
-                            raise RuntimeError("USB device changed while the guest was booting.")
+                        if not options.virtual:
+                            if usb.wait_device(options.identity, 0) != device:
+                                raise RuntimeError("USB device changed while the guest was booting.")
+                            usb.require_idle(device)
                         monitor.command("device_add", **usb.qemu_device(options, device))
                         state = "connected"
                     elif options.asynchronous and line.startswith("KML_ASYNC_NEXT ") and state == "removed":
@@ -136,6 +138,7 @@ def supervise(cmd, env, work, log, timeout, options, device, debug=None):
                             current = usb.wait_device(options.identity, min(5, remaining))
                             if current.port != device.port:
                                 raise RuntimeError("USB port changed during reconnect.")
+                            usb.require_idle(current)
                             device = current
                         monitor.command("device_add", **usb.qemu_device(options, device))
                         state = "reconnected"

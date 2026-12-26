@@ -48,6 +48,8 @@ def arguments():
     validate.add_argument("path", help="Path to a device TOML file.")
     inventory = command("usb", "List USB devices visible in Windows and Linux without attaching them.")
     inventory.add_argument("--json", action="store_true", help="Print machine-readable inventory.")
+    inventory.add_argument("--check", metavar="VID:PID", help="Check one physical USB target without attaching it.")
+    inventory.add_argument("--windows-bus", metavar="BUSID", help="Check this Windows bus with --check.")
     listing = command("kernels", "List cached kernel releases and the default selection.")
     listing.add_argument("--available", action="store_true", help="Include releases in local APT indexes.")
     use = command("use", "Choose a cached kernel as the default for this Linux user.")
@@ -71,6 +73,8 @@ def arguments():
             child.add_argument("--model", action="store_true", help="Cache the QEMU usb-redir backend.")
             child.add_argument("--usb", action="store_true", help="Prepare the QEMU libusb backend.")
         if cmd == "test":
+            child.add_argument("--firmware-dir", metavar="DIR",
+                               help="Inject only local files pinned in [firmware], checking SHA-256 twice.")
             debug = child.add_mutually_exclusive_group()
             debug.add_argument("--break-at", metavar="FUNCTION", help="Stop once at a module function and record a backtrace.")
             debug.add_argument("--wait-gdb", action="store_true", help="Pause after loading the module for a debugger.")
@@ -140,7 +144,15 @@ def main():
         print(f"{spec.name} ({spec.identity}): {count(spec.endpoints, 'endpoint')}, {mode}, "
               f"{count(spec.registers, 'register')}")
     elif args.action == "usb":
-        usb.inventory(args.json)
+        if args.check is not None:
+            if not args.check:
+                raise ValueError("Supply a USB identifier in VID:PID format.")
+            if not usb.preflight(usb.Options(args.check, args.windows_bus or ""), args.json):
+                sys.exit(1)
+        elif args.windows_bus is not None:
+            raise ValueError("--windows-bus requires --check VID:PID.")
+        else:
+            usb.inventory(args.json)
     elif args.action == "kernels":
         sdk.list_kernels(args.available)
     elif args.action == "use":
@@ -184,7 +196,13 @@ def main():
                                model.load(config_path(args.model, base)) if args.model else None, args.cycles)
             if opts.identity and not opts.virtual and (len(releases) != 1 or args.all_cached):
                 raise ValueError("Select one kernel for physical USB tests. Use -k to override a matrix.")
+            if args.firmware_dir is not None:
+                if not args.firmware_dir.strip():
+                    raise ValueError("Supply a nonempty --firmware-dir path.")
+                project = replace(project, firmware_dir=config_path(args.firmware_dir, base, resolve=False))
             validate_device(project, opts)
+            if project.firmware and project.firmware_dir is None:
+                print("Firmware skipped. Supply --firmware-dir DIR to include the pinned files.")
             if opts.asynchronous:
                 if opts.sessions > 1 and (args.break_at or args.wait_gdb):
                     raise ValueError("Use a single async cycle with GDB. Reloading changes module addresses.")

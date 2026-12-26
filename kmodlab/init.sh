@@ -20,6 +20,13 @@ mount -t proc proc /proc || fail proc
 mount -t sysfs sysfs /sys || fail sys
 mount -t devtmpfs devtmpfs /dev || fail devtmpfs
 echo "KML_KERNEL $(uname -r)"
+if [ -f /firmware-checks ]; then
+    while read -r digest name; do
+        actual=$(sha256sum "/lib/firmware/$name") || fail "firmware unreadable $name"
+        [ "${actual%% *}" = "$digest" ] || fail "firmware checksum $name"
+        echo "KML_FIRMWARE_OK $name"
+    done < /firmware-checks
+fi
 if [ -f /trace-usb ] || [ -f /scan-leaks ]; then
     mount -t debugfs nodev /sys/kernel/debug || fail debugfs
 fi
@@ -123,7 +130,17 @@ wait_for_usb() {
                 usleep 50000
             done
         fi
+        if [ -f /usb-ready-path ]; then
+            read -r ready < /usb-ready-path || fail usb-ready-config
+            tries=0
+            while ! { [ -e "$ready" ] && bound; }; do
+                tries=$((tries + 1))
+                [ "$tries" -lt 150 ] || fail "USB readiness $ready"
+                usleep 100000
+            done
+        fi
         echo KML_USB_BOUND
+        if [ -f /usb-ready-path ]; then echo "KML_USB_READY_PATH $ready"; fi
         if [ -f /ethernet ]; then test_ethernet; fi
     fi
 }

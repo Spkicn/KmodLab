@@ -30,7 +30,7 @@ KML_USB_BOUND
 
 ## Physical devices on Windows
 
-**Choose an idle test device.** While attached to WSL, the device is unavailable to Windows and visible to all WSL2 distributions. The guest can send commands to the device. Avoid the adapter carrying your connection, mounted storage, keyboards, and other devices you rely on. The CLI checks the bus ID and VID:PID but does not check your active routes or mounted volumes.
+**Choose an idle test device.** While attached to WSL, the device is unavailable to Windows and visible to all WSL2 distributions. The guest can send commands to the device. Avoid the adapter carrying your connection, mounted storage, keyboards, and other devices you rely on. KmodLab checks the bus ID, VID:PID and network adapter state. Check routes, mounted volumes and other device users yourself.
 
 ### 1. Prepare the host
 
@@ -43,6 +43,16 @@ winget install --exact --id dorssel.usbipd-win
 ```
 
 The setup command verifies the QEMU USB backend and downloads libusb into the private SDK cache if missing. Run it once before using physical passthrough offline. The inventory command is read-only. Add `--json` for machine-readable output. It omits device serial numbers and persistent sharing IDs. Windows inventory requires WSL interop.
+
+### Check the target without attaching it
+
+Use values from `usb`. This command returns a nonzero exit code for blockers such as an unshared or already attached device, an ID mismatch, another matching Linux device or an active matching Windows adapter.
+
+```powershell
+.\kmodlab.cmd usb --check 1234:abcd --windows-bus 1-3 --json
+```
+
+The check only reads host state. A local device normally reports `ready: false` before sharing. Filter warnings from `usbipd list` are advisory and can apply to the whole host. A successful check cannot guarantee that an attachment will succeed. Before attaching, KmodLab uses `Get-NetAdapter -IncludeHidden` to reject any operationally up adapter with the requested VID:PID. Failure to query Windows blocks attachment. On Linux it checks the selected device for interfaces with `IFF_UP` before handing it to QEMU, including on reconnect.
 
 ### 2. Share the selected device
 
@@ -65,7 +75,7 @@ For a first enumeration test, generate a registration-only module in a new direc
 
 The runner prepares the image before taking the device. It checks that the requested Windows bus matches the ID, rejects an existing attachment, and waits for a unique writable Linux USB node. QEMU receives that device after the guest loads the test module. KmodLab requests detachment when the run finishes, including ordinary error and interrupt paths. Check the inventory afterwards.
 
-For an actual driver, replace the TOML path with your project's configuration and add `--require-bound` to check its USB interface binding. No vendor firmware is injected. Use a single kernel, for example `-k 7.0.0-48-generic`. Physical tests reject `--all-cached` and multi-kernel selections.
+For an actual driver, replace the TOML path with your project's configuration and add `--require-bound` to check its USB interface binding. If your project declares [local firmware](firmware.md), supply `--firmware-dir DIR`. Set `test.usb_ready` to wait for a driver-specific node after binding. Use a single kernel, for example `-k 7.0.0-48-generic`. Physical tests reject `--all-cached` and multi-kernel selections.
 
 ### 4. Stop sharing when finished
 
@@ -85,6 +95,7 @@ Run `python3 -m kmodlab usb` and confirm a unique match with read/write access t
 
 ```bash
 python3 -m kmodlab setup --usb
+python3 -m kmodlab usb --check 1234:abcd
 python3 -m kmodlab test /path/to/kmodlab.toml --usb 1234:abcd
 ```
 

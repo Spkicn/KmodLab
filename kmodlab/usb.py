@@ -171,8 +171,102 @@ def check_windows(opts, rows):
     if row["attached"]:
         raise RuntimeError("Device is already attached. Use --usb without --windows-bus for an existing WSL device.")
     if not row["shared"]:
-        raise RuntimeError(f"Device is not shared. In elevated PowerShell run: usbipd bind --busid {opts.busid}")
+        raise RuntimeError(f"Device is not shared on bus {opts.busid}. Review docs/usb.md before sharing.")
     return row["share"]
+
+
+def windows_network_active(identity):
+    """Return a boolean only. Avoid collecting interface names, IPs or serial numbers."""
+    # Conservatively cover composite functions and all adapters with the same VID:PID.
+    vendor, product = identity.split(":")
+    pattern = rf"USB\VID_{vendor}&PID_{product}*"
+    # The pattern comes from a validated Options.identity, never a device description.
+    command = ("$ErrorActionPreference='Stop'; "
+               f"$nic=Get-NetAdapter -IncludeHidden | Where-Object {{ $_.PnPDeviceID -like '{pattern}' "
+               "-and $_.InterfaceOperationalStatus -eq 1 }; "
+               "if ($nic) { 'up' } else { 'idle' }")
+    try:
+        result = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+            stderr=subprocess.DEVNULL, timeout=20).strip()
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError("Cannot check Windows network use. Check WSL interop and Get-NetAdapter.") from None
+    if result not in (b"up", b"idle"):
+        raise RuntimeError("Cannot determine Windows network use.")
+    return result == b"up"
+
+
+def linux_network_active(device, net=Path("/sys/class/net"), root=SYSFS):
+    parent = (root / device.port).resolve(strict=True)
+    for iface in net.iterdir():
+        if (iface / "device").resolve().is_relative_to(parent):
+            if int((iface / "flags").read_text(), 0) & 1:
+                return True
+    return False
+
+
+def require_idle(device):
+    if linux_network_active(device):
+        raise RuntimeError("A network interface on this Linux USB device is up.")
+
+
+def filter_warnings(exe):
+    # usbipd prints host-wide filter warnings on stderr. Discard all device rows.
+    try:
+        result = subprocess.run([exe, "list"], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, timeout=15, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return ["Could not inspect host USB filters. Review usbipd list."]
+    names = re.findall(r"USB filter '([A-Za-z0-9_.-]+)'", result.stderr.decode(errors="replace"))
+    return [f"Host USB filter {name} may interfere with sharing." for name in dict.fromkeys(names)]
+
+
+def preflight(opts, as_json=False):
+    """Inspect one physical target without changing ownership or starting a guest."""
+    if not opts.identity or opts.virtual:
+        raise ValueError("Select a physical USB device for preflight.")
+    issues, warnings = [], []
+    info = {"identity": opts.identity, "host": "windows" if opts.busid else "linux",
+            "issues": issues, "warnings": warnings}
+    try:
+        if opts.busid:
+            info["busid"] = opts.busid
+            exe = usbipd()
+            if not exe:
+                raise RuntimeError("Install usbipd-win 5.x and enable WSL interop first.")
+            rows = list(windows_devices(exe, internal=True))
+            selected = next((row for row in rows if row["busid"] == opts.busid
+                             and row["identity"] == opts.identity), None)
+            if selected:
+                info.update(shared=selected["shared"], attached=selected["attached"],
+                            forced=selected["forced"])
+                warnings.extend(filter_warnings(exe))
+                if select(opts.identity, devices()):
+                    issues.append("A matching device is already visible in Linux.")
+                info["network_active"] = windows_network_active(opts.identity)
+                if info["network_active"]:
+                    issues.append("A matching Windows network adapter is up.")
+            check_windows(opts, rows)
+        else:
+            device = wait_device(opts.identity, 0)
+            info["network_active"] = linux_network_active(device)
+            if info["network_active"]:
+                issues.append("A network interface on this Linux USB device is up.")
+    except RuntimeError as exc:
+        issues.append(str(exc))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        issues.append("Could not inspect the USB host. Check permissions and device visibility.")
+    info["ready"] = not issues
+    if as_json:
+        print(json.dumps(info, indent=2))
+    else:
+        print(f"{opts.identity} on {info['host']}: " + ("checks passed" if info["ready"] else "blocked"))
+        for warning in warnings:
+            print("Warning:", warning)
+        for issue in issues:
+            print("Blocker:", issue)
+        print("No changes made. Check storage and other device users separately.")
+    return info["ready"]
 
 
 def wait_device(identity, wait=10):
@@ -205,7 +299,9 @@ def attachment(opts):
 @contextmanager
 def physical(opts):
     if not opts.busid:
-        yield wait_device(opts.identity, 0)
+        device = wait_device(opts.identity, 0)
+        require_idle(device)
+        yield device
         return
     exe = usbipd()
     if not exe:
@@ -213,6 +309,8 @@ def physical(opts):
     share = check_windows(opts, windows_devices(exe, internal=True))
     if select(opts.identity, devices()):
         raise RuntimeError("A matching device is already visible in Linux.")
+    if windows_network_active(opts.identity):
+        raise RuntimeError("A matching Windows network adapter is up. Choose an idle test device.")
     print(f"Attaching Windows bus {opts.busid} to WSL.", flush=True)
     try:
         subprocess.run([exe, "attach", "--wsl", "--busid", opts.busid], check=True, timeout=40)
@@ -220,7 +318,9 @@ def physical(opts):
         detach_owned(exe, opts, share)
         raise
     try:
-        yield wait_device(opts.identity)
+        device = wait_device(opts.identity)
+        require_idle(device)
+        yield device
     finally:
         detach_owned(exe, opts, share)
 
