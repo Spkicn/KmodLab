@@ -1,0 +1,6 @@
+[module]
+name = "labctrl"
+
+[test]
+alias_prefix = "usb:vF055p0006"
+sysfs = ["/sys/bus/usb/drivers/labctrl"]

@@ -62,7 +62,7 @@ def arguments():
             child.add_argument("--usb-trace", action="store_true", help="Record USB transfer metadata in the guest.")
             group = child.add_mutually_exclusive_group()
             group.add_argument("--usb", metavar="VID:PID", help="Pass one matching Linux USB device to QEMU.")
-            group.add_argument("--model", metavar="FILE", help="Run a virtual USB bulk scenario and require binding.")
+            group.add_argument("--model", metavar="FILE", help="Run a virtual USB scenario and require binding.")
             group.add_argument("--usb-tablet", action="store_true", help="Use QEMU's virtual USB tablet.")
             child.add_argument("--windows-bus", metavar="BUSID", help="Temporarily attach a shared Windows device.")
             child.add_argument("--replug", action="store_true", help="Unplug and reconnect once in the guest.")
@@ -98,7 +98,15 @@ def main():
         debugger.client(args.mi)
     elif args.action == "model":
         spec = model.load(config_path(args.path, base))
-        print(f"{spec.name} ({spec.identity}): {len(spec.endpoints)} endpoints, {len(spec.steps)} steps")
+
+        def count(items, noun):
+            return f"{len(items)} {noun}{'' if len(items) == 1 else 's'}"
+
+        mode = count(spec.steps, "step")
+        if spec.initial:
+            mode = f"{count(spec.steps, 'rule')}, {spec.initial} -> {spec.final}"
+        print(f"{spec.name} ({spec.identity}): {count(spec.endpoints, 'endpoint')}, {mode}, "
+              f"{count(spec.registers, 'register')}")
     elif args.action == "usb":
         usb.inventory(args.json)
     elif args.action == "kernels":
@@ -109,7 +117,7 @@ def main():
     elif args.action == "init":
         path = scaffold.create(config_path(args.directory, base), args.template, args.name)
         print(f"Created {args.template} project: {path.parent}")
-        suffix = f' --model "{path.parent / "device.toml"}"' if args.template == "protocol" else ""
+        suffix = f' --model "{path.parent / "device.toml"}"' if args.template in ("protocol", "control") else ""
         if "KMODLAB_CALLER" in os.environ:
             config = subprocess.check_output(["wslpath", "-w", path], text=True).strip()
             if suffix:

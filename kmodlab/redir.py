@@ -5,7 +5,8 @@ import selectors
 import socket
 from struct import Struct, error as StructError, pack
 
-from .model import Replay
+from . import __version__
+from .model import Replay, Setup
 
 # usbredirproto.h packet numbers and negotiated capabilities.
 HELLO, CONNECT, DISCONNECT, RESET, INTERFACES, ENDPOINTS = range(6)
@@ -53,7 +54,7 @@ class Backend:
         self.stream, _ = self.endpoint.accept()
         self.stream.settimeout(3)
         selector.register(self.stream, selectors.EVENT_READ)
-        self.send(HELLO, pack("<64sI", b"KmodLab 0.5", CAPS))
+        self.send(HELLO, pack("<64sI", f"KmodLab {__version__}".encode(), CAPS))
 
     def close(self):
         if self.stream:
@@ -126,6 +127,14 @@ class Backend:
             self.send(ALT, bytes([0, 0, 0]), ident)
         elif kind == CONTROL:
             ep, req, mode, _, value, index, size = CTRL.unpack_from(body)
+            if mode & 0x60 == 0x40 and self.replay.model.vendor:
+                step = self.replay.control(Setup(mode, req, value, index), size, body[CTRL.size:])
+                count = 0 if step.stall else len(step.data)
+                status = STALL if step.stall else 0
+                response = CTRL.pack(ep, req, mode, status, value, index, count)
+                self.send(CONTROL, response + (step.data if mode & 128 else b""), ident)
+                self.log_transfer(step, count)
+                return
             answer = None
             if req == 6 and mode == 0x80:
                 answer = self.desc.get(value)
@@ -144,7 +153,12 @@ class Backend:
             actual = 0 if step.stall else len(step.data)
             response = DATA.pack(ep, STALL if step.stall else 0, actual, stream, 0)
             self.send(BULK, response + (step.data if ep & 128 else b""), ident)
-            print(f"Model {self.replay.cycle}.{self.replay.index} {step.label} "
-                  f"{step.direction} {actual} bytes{' STALL' if step.stall else ''}", flush=True)
+            self.log_transfer(step, actual)
         elif kind not in (CANCEL, DISCONNECTED):
             raise RuntimeError(f"Unsupported usbredir packet type {kind}.")
+
+    def log_transfer(self, step, count):
+        pipe = "CONTROL" if step.control else "BULK"
+        state = f" {step.state} -> {step.target}" if step.state else ""
+        print(f"Model {self.replay.cycle}.{self.replay.index} {step.label} "
+              f"{pipe} {step.direction} {count} bytes{' STALL' if step.stall else ''}{state}", flush=True)

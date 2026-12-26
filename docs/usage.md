@@ -52,7 +52,7 @@ The summary records the action, module name, requested releases, overall status,
 
 ## Choose a USB test
 
-Use [USB models](models.md) for deterministic bulk transfers, short replies and stall recovery. See [USB testing and recovery](usb.md) for virtual hotplug, Windows sharing, physical passthrough, and live serial logs. Hardware access is opt-in on the command line. Use one explicit kernel for a physical device if the project defines a matrix.
+Use [control requests and state machines](control.md) for register access and status polling. Use [USB models](models.md) for deterministic bulk transfers, short replies and stall recovery. See [USB testing and recovery](usb.md) for virtual hotplug, Windows sharing, physical passthrough, and live serial logs. Hardware access is opt-in on the command line. Use one explicit kernel for a physical device if the project defines a matrix.
 
 ## Configure a module
 

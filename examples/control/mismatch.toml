@@ -1,0 +1,14 @@
+[device]
+name = "Unexpected register address"
+id = "f055:0006"
+endpoints = [0x82]
+
+[[step]]
+label = "Reject early status"
+control = { type = 0xc0, request = 0x30 }
+stall = true
+
+[[step]]
+label = "Read defaults"
+control = { type = 0xc0, request = 0x11, index = 0x21 }
+data = "00 00"

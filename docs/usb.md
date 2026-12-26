@@ -1,6 +1,6 @@
 # USB testing and recovery
 
-Use a QEMU tablet for hotplug checks, a [virtual USB model](models.md) for scripted bulk transfers, or explicit passthrough for one physical device. The virtual options work without hardware or usbipd-win.
+Use a QEMU tablet for hotplug checks, a [virtual USB model](models.md) for scripted bulk transfers or [stateful control requests](control.md), or explicit passthrough for one physical device. The virtual options work without hardware or usbipd-win.
 
 ## Virtual hotplug
 

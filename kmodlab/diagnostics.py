@@ -97,6 +97,9 @@ def analyze(folder, status):
             "matched": len(replay["transfers"]), "cleared": len(replay["clear_halt"]),
             "error": replay["error"],
         }
+        if "machine" in replay:
+            evidence["protocol"]["machine"] = replay["machine"]
+        evidence["protocol"]["control_requests"] = sum("control" in row for row in replay["transfers"])
     stack = list(frames(serial, module))
     requests = stack + [(hit, 0) for hit in hits]
     ko = folder / (module + ".ko")

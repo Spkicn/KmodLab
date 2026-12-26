@@ -42,6 +42,12 @@ class CliTests(unittest.TestCase):
         self.assertIn("2 endpoints, 4 steps", result.stdout)
         self.assertNotIn("Results:", result.stdout)
 
+    def test_controller_summary(self):
+        result = self.invoke("model", "examples/control/device.toml")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1 endpoint, 8 rules, cold -> running, 1 register", result.stdout)
+        self.assertNotIn("1 registers", result.stdout)
+
     def test_model_conflicts_before_setup(self):
         for extra, code in [(("--usb-tablet",), 2), (("--usb", "1234:abcd"), 2),
                             (("--windows-bus", "1-2"), 1)]:

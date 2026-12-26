@@ -54,18 +54,35 @@ def transfers(rows):
 def protocol(data):
     cleared = {(r["cycle"], r.get("stall_step", r["after_step"])) for r in data.get("clear_halt", [])}
     rows = []
+    machine = data.get("machine")
+    state_heading = "<th>Transition</th>" if machine else ""
+    description = ""
+    if machine:
+        description = (f"<p>Current state <b>{e(machine['current'])}</b> &nbsp; / &nbsp; "
+                       f"Expected final state <b>{e(machine['final'])}</b></p>")
     for event in data["transfers"]:
         key = (event["cycle"], event["step"])
         result = event["result"].upper()
         if key in cleared:
             result += " / CLEARED"
-        cells = (f"{key[0]}.{key[1]}", event["label"], event["endpoint"], event["direction"],
-                 event["requested"], event["bytes"], result)
-        rows.append("<tr>" + "".join(f"<td>{e(value)}</td>" for value in cells) + "</tr>")
+        pipe = event["endpoint"]
+        operation = e(event["label"])
+        if ctrl := event.get("control"):
+            pipe = "EP0"
+            operation += (f'<br><span class="setup">type {ctrl["type"]:#04x} req {ctrl["request"]:#04x}'
+                          f'<br>value {ctrl["value"]:#06x} index {ctrl["index"]:#06x}</span>')
+        if event.get("register"):
+            operation += f'<br><span class="reg">Register {e(event["register"])}</span>'
+        transition = ""
+        if machine:
+            transition = f'<td>{e(event["state"])} &rarr; {e(event["next"])}</td>'
+        cells = (pipe, event["direction"], event["requested"], event["bytes"], result)
+        rows.append(f"<tr><td>{e(key[0])}.{e(key[1])}</td><td>{operation}</td>{transition}"
+                    + "".join(f"<td>{e(value)}</td>" for value in cells) + "</tr>")
     return f"""<section><h2>Protocol replay</h2>
     <p>{e(data['model'])} &nbsp; / &nbsp; {e(data['id'])} &nbsp; / &nbsp;
-    {e(data['cycles'])} session(s), {len(rows)} matched transfers</p>
-    <div class="scroll"><table><thead><tr><th>Step</th><th>Operation</th><th>Pipe</th>
+    {e(data['cycles'])} session(s), {len(rows)} matched transfers</p>{description}
+    <div class="scroll"><table><thead><tr><th>Step</th><th>Operation</th>{state_heading}<th>Pipe</th>
     <th>Flow</th><th>Requested</th><th>Bytes</th><th>Result</th></tr></thead>
     <tbody>{''.join(rows)}</tbody></table></div></section>"""
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Model vendor control requests alongside bulk transfers. Match setup fields and optional request lengths, including zero-length commands, short reads and EP0 stalls.
+- Store and retrieve register bytes across control and bulk requests. Define state machines with branching, polling and a required final state. Replug restores register defaults and initial state.
+- Include control setup metadata, register names and state transitions in offline reports. Keep data-stage bytes out of the transcript.
+- Add a `control` driver template, a working controller example, a deliberate address mismatch, an English guide, a VS Code task and manual CI coverage. Existing ordered models remain supported.
+
 ## 0.5.0
 
 - Describe a high-speed virtual USB device and ordered bulk requests in TOML. Validate with `model FILE`, cache dependencies with `setup --model` and run with `test --model FILE`.

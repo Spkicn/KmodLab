@@ -1,5 +1,7 @@
 # Model a USB bulk device
 
+For vendor requests, dynamic register values and branching scenarios, see [control requests and state machines](control.md). Both modes use the same backend.
+
 A model describes a virtual USB device and the ordered bulk transfers a Linux driver should perform. The [example driver](../examples/protocol/labproto.c) uses a synthetic protocol and ID.
 
 ## Run the example
@@ -78,4 +80,4 @@ The transcript omits payloads. Labels, device IDs and kernel messages can still 
 
 ## Scope
 
-The backend presents a high-speed USB 2.0 device with one configuration, one vendor-specific interface and 512-byte bulk endpoints. It handles standard enumeration, endpoint status and halt clearing. Unsupported control requests stall. Custom vendor control transactions, interrupt and isochronous endpoints, timing simulation, capture import and firmware or radio behavior are outside this version's scope. Test physical hardware separately using the [USB guide](usb.md).
+The backend presents a high-speed USB 2.0 device with one configuration, one vendor-specific interface and 512-byte bulk endpoints. It handles standard enumeration, endpoint status and halt clearing. Models can opt into [vendor control requests](control.md). Interrupt and isochronous endpoints, timing simulation, capture import and firmware or radio behavior are outside this version's scope. Test physical hardware separately using the [USB guide](usb.md).

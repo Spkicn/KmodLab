@@ -1,0 +1,68 @@
+[device]
+name = "KmodLab controller"
+id = "f055:0006"
+endpoints = [0x82]
+
+[registers]
+config = "00 00"
+
+[machine]
+initial = "cold"
+final = "running"
+
+[[rule]]
+label = "Reject early status"
+state = "cold"
+control = { type = 0xc0, request = 0x30 }
+length = 8
+stall = true
+next = "idle"
+
+[[rule]]
+label = "Read defaults"
+state = "idle"
+control = { type = 0xc0, request = 0x11, index = 0x20 }
+register = "config"
+next = "ready"
+
+[[rule]]
+label = "Write config"
+state = "ready"
+control = { type = 0x40, request = 0x10, index = 0x20 }
+register = "config"
+next = "written"
+
+[[rule]]
+label = "Read config"
+state = "written"
+control = { type = 0xc0, request = 0x11, index = 0x20 }
+register = "config"
+next = "ready"
+
+[[rule]]
+label = "Start"
+state = "ready"
+control = { type = 0x40, request = 0x20, value = 1 }
+data = ""
+next = "starting"
+
+[[rule]]
+label = "Busy"
+state = "starting"
+control = { type = 0xc0, request = 0x30 }
+data = "00"
+next = "active"
+
+[[rule]]
+label = "Ready"
+state = "active"
+control = { type = 0xc0, request = 0x30 }
+data = "01"
+next = "streaming"
+
+[[rule]]
+label = "Bulk readback"
+state = "streaming"
+endpoint = 0x82
+register = "config"
+next = "running"

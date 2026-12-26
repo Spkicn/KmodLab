@@ -50,6 +50,27 @@ jobs:
           cat mismatch.log
           test "$result" = 1
           grep -F "Cycle 1, step 3: Request status: OUT mismatch at byte 1" mismatch.log
+      - name: Verify control requests and register isolation on reconnect
+        run: |
+          python3 -m kmodlab init demo-control --template control
+          python3 -m kmodlab model demo-control/device.toml
+          python3 -m kmodlab test demo-control/kmodlab.toml --model demo-control/device.toml --offline --usb-trace --replug
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(next(Path("runs").glob("demo_control-*/protocol.json")).read_text())
+          assert data["machine"]["current"] == "running"
+          for cycle in (1, 2):
+              rows = [e for e in data["transfers"] if e["cycle"] == cycle]
+              assert len(rows) == 10 and sum("control" in e for e in rows) == 9
+              assert rows[0]["state"] == "cold" and rows[0]["result"] == "stall"
+              assert rows[-1]["endpoint"] == "0x82" and rows[-1]["next"] == "running"
+          PY
+          result=0
+          python3 -m kmodlab test demo-control/kmodlab.toml --model demo-control/mismatch.toml --offline > control.log 2>&1 || result=$?
+          cat control.log
+          test "$result" = 1
+          grep -E "Cycle 1, step 2: .*wIndex=0x0021.*wIndex=0x0020" control.log
       - name: Test generated projects offline
         run: |
           for template in minimal usb vnet; do
