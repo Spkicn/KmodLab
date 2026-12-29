@@ -46,7 +46,7 @@ timeout_endpoint = 0x84
 disconnect_endpoint = 0x82
 ```
 
-Define 2 to 16 fixed bulk steps with distinct declared endpoint addresses. Each step uses the [bulk data format](models.md#write-a-scenario) and may specify an exact requested `length`. The steps describe one concurrent batch. Both endpoint selectors must refer to IN steps. Omit `timeout_endpoint` to disable the timeout. KmodLab adds the retry when needed and a final pending read automatically. Control steps, stalls, registers, state machines and Ethernet scenarios use separate model modes.
+Define 2 to 16 fixed bulk steps with distinct declared endpoint addresses. Each step uses the [bulk data format](models.md#write-a-linear-scenario) and may specify an exact requested `length`. The steps describe one concurrent batch. Both endpoint selectors must refer to IN steps. Omit `timeout_endpoint` to disable the timeout. KmodLab adds the retry when needed and a final pending read automatically. Control steps, stalls, registers, state machines and Ethernet scenarios use separate model modes.
 
 ## Driver contract
 
@@ -65,6 +65,6 @@ For other batch widths, allocations and releases equal the width. Submissions an
 
 ## Interpret results
 
-Open `report.html` for per-cycle counts and reply order. `async.json` combines the host observations with the driver audit. `sessions[].cancelled` counts observed timeout cancellations and `sessions[].disconnected` counts pending reads retired at disconnect. `sessions[].driver.cancelled` includes both. `protocol.json` records transfer metadata and omits payloads. `status.json` and `diagnostics.json` include the audit. Run `analyze DIR` to regenerate reports. The optional guest usbmon trace stops at 256 records, so it may cover only the first few cycles.
+Open `report.html` for per-cycle counts and reply order. `async.json` combines the host observations with the driver audit. `sessions[].cancelled` counts observed timeout cancellations and `sessions[].disconnected` counts pending reads retired at disconnect. `sessions[].driver.cancelled` includes both. `protocol.json` records transfer metadata and omits payloads. `status.json` and `diagnostics.json` include the audit. Run `analyze DIR` to regenerate reports. The optional guest usbmon trace records up to 8192 metadata events and reports truncation if more arrive.
 
 The audit checks driver-reported URB references, callback balance, outstanding modeled requests and module removal. These measurements cannot establish the absence of all kernel memory leaks. KmodLab also recognizes kernel warnings, selected sanitizer findings and kmemleak reports in the serial log when the running kernel produces them. Use a [debug guest](quality.md) for KASAN and explicit kmemleak scans. The model tests distinct bulk endpoints and a deterministic cancellation path. It does not emulate hardware timing or benchmark throughput.

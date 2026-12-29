@@ -65,6 +65,6 @@ Run the [USB example](../examples/usb/) with a simulated tablet. KmodLab loads t
 .\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --live
 ```
 
-The final report includes the ordered USB events. The optional `--usb-trace` flag captures up to 256 transfer records in `usb-trace.csv` and an expandable HTML table, excluding packet payloads. Use `--live` on any test to follow the kernel serial log. VS Code also includes a **KmodLab: Test virtual USB hotplug** task.
+The final report includes the ordered USB events. The optional `--usb-trace` flag captures up to 8192 metadata-only transfer records in `usb-trace.csv` and an expandable HTML table, excluding packet payloads, and reports truncation if more events arrive. Use `--live` on any test to follow the kernel serial log. VS Code also includes a **KmodLab: Test virtual USB hotplug** task.
 
 For a physical device, first run `.\kmodlab.cmd usb` to inspect Windows and Linux visibility. Follow the [USB passthrough guide](usb.md) before attaching hardware. Only explicit command-line options can select a physical device.

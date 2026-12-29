@@ -3,12 +3,22 @@
 # Run only inside the QEMU guest's initramfs.
 export PATH=/bin
 /bin/busybox --install -s /bin
+# usbmon output is metadata only. Reaching the record cap is not truncation;
+# overflow is recorded only when another valid event arrives after the cap.
+trace_limit=8192
 stop_trace() {
     [ -n "$tracer" ] || return 0
     kill "$tracer" 2>/dev/null || true
     wait "$tracer" 2>/dev/null || true
     tracer=
+    count=$(wc -l < /transfers)
+    count=${count##* }
+    overflow=0
+    [ ! -f /trace-overflow ] || overflow=1
+    # Frame the one-shot output so the host can detect missing serial bytes.
+    echo "KML_TRACE_BEGIN $count $trace_limit $overflow"
     cat /transfers
+    echo "KML_TRACE_END $count $trace_limit $overflow"
 }
 fail() {
     if [ -n "$supplicant" ]; then kill "$supplicant" 2>/dev/null; fi
@@ -82,9 +92,26 @@ if [ -f /debug-module ]; then
 fi
 if [ -f /trace-usb ]; then
     [ -r /sys/kernel/debug/usb/usbmon/0u ] || fail usbmon
-    # Keep only timing, event, pipe, status and length. Never emit URB data bytes.
-    awk 'NR <= 256 {print "KML_URB", $2, $3, $4, $5, ($5 == "s" ? $11 : $6); fflush()}
-         NR == 256 {exit}' /sys/kernel/debug/usb/usbmon/0u > /transfers &
+    # Keep only fields accepted by diagnostics; never emit URB data bytes.
+    # Stay alive after the cap so an extra event, rather than reaching the cap,
+    # is what marks the capture as truncated.
+    rm -f /trace-overflow
+    awk -v limit="$trace_limit" '
+        $2 ~ /^[0-9]+$/ && $3 ~ /^[SCE]$/ && \
+        $4 ~ /^[BCIZ][io]:[0-9]+:[0-9]+:[0-9]+$/ && \
+        ($5 == "s" || $5 ~ /^-?[0-9]+(:-?[0-9]+)*$/) && \
+        ($5 == "s" ? $11 : $6) ~ /^[0-9]+$/ {
+            if (count < limit) {
+                print "KML_URB", $2, $3, $4, $5, ($5 == "s" ? $11 : $6)
+                fflush()
+                count++
+            } else if (!overflow) {
+                overflow = 1
+                print count > "/trace-overflow"
+                close("/trace-overflow")
+            }
+        }
+    ' /sys/kernel/debug/usb/usbmon/0u > /transfers &
     tracer=$!
     usleep 100000
     kill -0 "$tracer" || fail usbmon-start

@@ -49,8 +49,8 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(len(model.parse(head + step * 256).steps), 256)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "large.toml"
-            path.write_bytes(DEVICE + b" " * 1048576)
-            with self.assertRaisesRegex(ValueError, "1 MiB"):
+            path.write_bytes(DEVICE + b" " * model.MAX_MODEL_BYTES)
+            with self.assertRaisesRegex(ValueError, "8 MiB"):
                 model.load(path)
 
     def test_model_never_selects_hardware(self):

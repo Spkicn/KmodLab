@@ -120,7 +120,7 @@ For a managed USB wireless interface, follow the [station guide](station.md). Pr
 
 ## Transfer metadata
 
-Add `--usb-trace` to a USB test to collect up to 256 guest usbmon events without payloads. See the [trace fields and limitations](debugging.md#record-usb-transfer-metadata). The capture includes root hubs. Use `--require-bound` to test driver ownership independently of transfer activity.
+Add `--usb-trace` to a USB test to collect up to 8192 metadata-only guest usbmon events without payloads. See the [trace fields and limitations](debugging.md#record-usb-transfer-metadata). The capture includes root hubs and reports truncation if more events arrive. Use `--require-bound` to test driver ownership independently of transfer activity.
 
 ## Reconnection, reports, and limits
 

@@ -15,6 +15,9 @@ FAULT = re.compile(r"\b(?:Kernel panic|BUG:|Oops:|WARNING:|KML_FAIL\b|KASAN:|KMS
                    r"[^\r\n]*")
 FRAME = re.compile(r"([\w.]+)\+0x([a-fA-F0-9]+)/0x[a-fA-F0-9]+\s+\[([\w-]+)(?:\s[^]]*)?\]")
 URB = re.compile(r"KML_URB (\d+) ([SCE]) ([BCIZ][io]:\d+:\d+:\d+) (s|-?\d+(?::-?\d+)*) (\d+)")
+TRACE_LIMIT = report.USB_TRACE_LIMIT
+TRACE_BEGIN = re.compile(r"KML_TRACE_BEGIN (\d+) (\d+) ([01])")
+TRACE_END = re.compile(r"KML_TRACE_END (\d+) (\d+) ([01])")
 FIELDS = ("time_us", "event", "pipe", "status", "length")
 
 
@@ -22,16 +25,94 @@ def read(path):
     return path.read_text(errors="replace") if path.is_file() else ""
 
 
-def trace(text):
+def trace_details(text):
     rows = []
+    extra = 0
+    begin = end = None
+    begins = ends = 0
+    framed = inside = invalid = False
+
+    def append_record(match):
+        nonlocal extra
+        if len(rows) == TRACE_LIMIT:
+            extra += 1
+            return
+        stamp, event, pipe, status, length = match.groups()
+        rows.append(dict(zip(FIELDS, (int(stamp), event, pipe, status, int(length)))))
+
     for line in text.splitlines():
-        match = URB.fullmatch(line)
-        if match:
-            stamp, event, pipe, status, length = match.groups()
-            rows.append(dict(zip(FIELDS, (int(stamp), event, pipe, status, int(length)))))
-        if len(rows) == 256:
-            break
-    return rows
+        if match := TRACE_BEGIN.fullmatch(line):
+            begins += 1
+            if not framed:
+                if rows or extra:
+                    invalid = True
+                framed = inside = True
+                rows.clear()
+                extra = 0
+                begin = tuple(map(int, match.groups()))
+            else:
+                invalid = True
+            continue
+        if match := TRACE_END.fullmatch(line):
+            ends += 1
+            if not framed:
+                if rows or extra:
+                    invalid = True
+                framed = True
+                rows.clear()
+                extra = 0
+                invalid = True
+            if end is None:
+                end = tuple(map(int, match.groups()))
+            else:
+                invalid = True
+            if inside:
+                inside = False
+            else:
+                invalid = True
+            continue
+        if line.startswith("KML_TRACE") and line != "KML_TRACE_DONE":
+            if not framed:
+                if rows or extra:
+                    invalid = True
+                framed = True
+                rows.clear()
+                extra = 0
+            invalid = True
+            continue
+        if match := URB.fullmatch(line):
+            if not framed or inside:
+                append_record(match)
+            else:
+                invalid = True
+            continue
+        if line.startswith("KML_URB"):
+            invalid = True
+
+    # New captures have exactly one ordered, matching frame around all rows.
+    # Legacy records have no trace frame and keep their original reading rules.
+    if framed:
+        frame_ok = (not invalid and begins == 1 and ends == 1 and begin is not None and
+                    end is not None and begin == end and begin[1] == TRACE_LIMIT and
+                    begin[0] == len(rows) + extra and begin[0] <= TRACE_LIMIT and
+                    (not begin[2] or begin[0] == TRACE_LIMIT))
+        incomplete = not frame_ok
+        overflow = bool(frame_ok and begin[2])
+        captured = begin[0] if begin is not None else (
+            end[0] if end is not None else len(rows) + extra)
+    else:
+        incomplete = invalid
+        overflow = False
+        captured = len(rows) + extra
+    observed = max(captured, len(rows) + extra)
+    return {"rows": rows, "captured": captured, "extra": extra, "limit": TRACE_LIMIT,
+            "reached": observed >= TRACE_LIMIT or overflow,
+            "truncated": overflow or extra > 0 or captured > TRACE_LIMIT,
+            "incomplete": incomplete}
+
+
+def trace(text):
+    return trace_details(text)["rows"]
 
 
 def symbols(module):
@@ -85,16 +166,24 @@ def analyze(folder, status):
         issues += [{"line": i, "message": line[:500]} for i, line in
                    enumerate(read(folder / "build.log").splitlines(), 1) if "error:" in line][:10]
     events = [s for s in lines if s.startswith("KML_") and
-              not s.startswith(("KML_URB ", "KML_SECTION "))][:100]
+              not s.startswith(("KML_URB ", "KML_SECTION ",
+                                "KML_TRACE_BEGIN ", "KML_TRACE_END "))][:100]
     hits = re.findall(r"^KML_BREAK (\w+)$", gdb, re.M)
-    rows = trace(serial)
+    capture = trace_details(serial)
+    rows = capture["rows"]
+    csv_path = folder / "usb-trace.csv"
     if rows:
-        with (folder / "usb-trace.csv").open("w", newline="") as stream:
+        with csv_path.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=FIELDS)
             writer.writeheader()
             writer.writerows(rows)
+    else:
+        csv_path.unlink(missing_ok=True)
     evidence = {"events": events, "issues": issues, "frames": [], "breakpoints": hits,
-                "usb_records": len(rows), "usb_limit_reached": len(rows) == 256}
+                "usb_records": len(rows), "usb_captured": capture["captured"],
+                "usb_dropped": capture["extra"], "usb_trace_limit": capture["limit"],
+                "usb_limit_reached": capture["reached"], "usb_truncated": capture["truncated"],
+                "usb_incomplete": capture["incomplete"]}
     if status.get("instrumentation"):
         evidence["initialized"] = {
             "kasan": "KernelAddressSanitizer initialized" in serial,

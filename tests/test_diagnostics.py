@@ -54,9 +54,9 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIsNone(diagnostics.resolve(self.ko, table, "f", 4))
         self.assertIsNone(diagnostics.resolve(self.ko, table, "f", -1))
 
-    def test_transfer_limit_and_fields(self):
+    def test_transfer_fields_and_legacy_records(self):
         record = "KML_URB 123 C Bi:1:002:1 -32 8\n"
-        self.assertEqual(len(diagnostics.trace(record * 300)), 256)
+        self.assertEqual(len(diagnostics.trace(record * 300)), 300)
         rows = diagnostics.trace("KML_URB 10 S Ci:1:002:0 s 64\n" + record)
         self.assertEqual(rows[0]["length"], 64)
         self.assertEqual(rows[1]["status"], "-32")

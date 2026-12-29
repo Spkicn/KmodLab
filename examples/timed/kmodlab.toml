@@ -1,0 +1,8 @@
+[module]
+name = "labtimed"
+
+[test]
+alias_prefix = "usb:vF055p0009"
+sysfs = ["/sys/bus/usb/drivers/labtimed"]
+usb_ready = "/sys/bus/usb/devices/1-1:1.0/timed_ready"
+timeout = 120

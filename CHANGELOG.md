@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0 beta
+
+- Extend [linear USB models](docs/models.md#write-a-linear-scenario) with `device.max_transfers` up to 2048 (default 256), bulk IN `delay_ms`, cancellation-gated `timeout` steps and `[idle_in]` requests held pending without synthetic empty completions. A timeout is confirmed only by a matching guest cancellation, and retries require explicit steps. The [timed example](examples/timed/) and [model guide](docs/models.md#interpret-the-evidence) describe the configuration and scheduling evidence.
+- Record up to 8192 metadata-only usbmon events with `--usb-trace`, with framed counts and separate limit, truncation and incomplete-output states. Legacy records remain readable. HTML limits only the protocol display to 2048 rows; `protocol.json` retains the full transcript.
+
 ## 0.14.0 beta
 
 - Test WPA2-Personal with CCMP on simulated radios or a USB station. Generate a fresh lab key or request the dedicated test passphrase through a hidden terminal prompt.

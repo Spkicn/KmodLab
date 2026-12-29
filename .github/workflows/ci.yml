@@ -120,6 +120,22 @@ jobs:
           cat corrupt.log
           test "$result" = 1
           grep -F "Ethernet frame 5 mismatch at byte 127" corrupt.log
+      - name: Check delayed replies, cancellation and idle reads after replug
+        run: |
+          python3 -m kmodlab test examples/timed/kmodlab.toml --model examples/timed/timed.toml --replug --usb-trace --offline
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          folder, = Path("runs").glob("labtimed-*")
+          data = json.loads((folder / "protocol.json").read_text())
+          assert data["cycles"] == 2 and not data["error"]
+          timing = data["scheduling"]
+          assert timing["delayed"]["completed"] == timing["timeouts"]["confirmed"] == 2
+          assert timing["idle_in"]["observed"] == timing["idle_in"]["cancelled"] == 4
+          assert timing["pending"] == 0
+          trace = json.loads((folder / "diagnostics.json").read_text())
+          assert trace["usb_records"] and not trace["usb_incomplete"] and not trace["usb_truncated"]
+          PY
       - name: Verify async USB cancellation, disconnect and repeated unload
         run: |
           python3 -m kmodlab init demo-async --template async

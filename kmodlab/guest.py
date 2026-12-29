@@ -78,16 +78,28 @@ def supervise(cmd, env, work, log, timeout, options, device=None, debug=None, re
                 backend.connect(selector)
             while True:
                 remaining = deadline - time.monotonic()
-                ready = selector.select(max(remaining, 0))
-                if remaining <= 0 or not ready:
+                if remaining <= 0:
                     raise RuntimeError(f"Guest timed out after {timeout} seconds. See serial.log.")
+                wait = remaining
+                if backend:
+                    # Wake for the next model deadline without sleeping the loop.
+                    due = backend.remaining()
+                    if due is not None:
+                        wait = min(wait, due)
+                ready = selector.select(max(wait, 0))
                 if backend and any(key.fileobj is backend.stream for key, _ in ready):
                     backend.read(selector)
-                    if state == "await-read" and backend.batch.phase == "armed":
+                    if state == "await-read" and backend.batch and backend.batch.phase == "armed":
                         backend.remove()
                         state = "removed"
-                    if not any(key.fileobj is proc.stdout for key, _ in ready):
-                        continue
+                if backend:
+                    backend.service()
+                if not ready:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(f"Guest timed out after {timeout} seconds. See serial.log.")
+                    continue
+                if not any(key.fileobj is proc.stdout for key, _ in ready):
+                    continue
                 chunk = os.read(proc.stdout.fileno(), 65536)
                 if not chunk:
                     proc.wait(timeout=max(0.1, deadline - time.monotonic()))

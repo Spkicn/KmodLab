@@ -8,6 +8,11 @@ from .ethernet import COUNTERS
 from .wifi import STEPS
 from .releases import check_release
 
+# 8192 guest rows leave room for enumeration before 2048 complete transfer pairs.
+# Protocol clipping is presentation-only; protocol.json keeps the full transcript.
+USB_TRACE_LIMIT = 8192
+PROTOCOL_DISPLAY_LIMIT = 2048
+
 
 def e(value):
     return escape(str(value))
@@ -38,17 +43,37 @@ def facts(items):
     ) + "</dl>"
 
 
-def transfers(rows):
-    groups = Counter(row["event"] for row in rows)
-    failures = sum(row["event"] == "C" and row["status"].split(":")[0].startswith("-") for row in rows)
-    summary = facts([("Submitted", groups["S"]), ("Completed", groups["C"]), ("Submission errors", groups["E"])])
+def transfers(rows, *, limit=USB_TRACE_LIMIT, limit_reached=None, truncated=False,
+              incomplete=False, captured=None):
+    shown = rows[:limit]
+    captured = len(rows) if captured is None else captured
+    truncated = truncated or len(rows) > limit
+    if limit_reached is None:
+        limit_reached = max(len(rows), captured) >= limit
+    groups = Counter(row["event"] for row in shown)
+    failures = sum(row["event"] == "C" and row["status"].split(":")[0].startswith("-")
+                   for row in shown)
+    summary = facts([("Submitted", groups["S"]), ("Completed", groups["C"]),
+                     ("Submission errors", groups["E"]), ("Capture limit", limit)])
     records = "".join("<tr>" + "".join(f"<td>{e(row[key])}</td>" for key in
-                      ("time_us", "event", "pipe", "status", "length")) + "</tr>" for row in rows)
-    limit = " Capture limit reached." if len(rows) == 256 else ""
+                      ("time_us", "event", "pipe", "status", "length")) + "</tr>" for row in shown)
+    notice = ""
+    if incomplete:
+        if captured != len(shown):
+            notice += (f" Trace output is incomplete: the guest captured {captured} events, "
+                       f"but {len(shown)} were received.")
+        else:
+            notice += " Trace output is incomplete; its framing markers do not match the records."
+    if truncated:
+        notice += f" Capture is truncated at {limit} events; later events were omitted."
+    elif limit_reached:
+        notice += f" Capture limit {limit} reached without an overflow record."
+    if truncated or incomplete:
+        notice += " Summary counts cover only the recorded rows."
     noun = "completion" if failures == 1 else "completions"
     return f"""<section><h2>USB transfers</h2>{summary}
-    <p>{failures} {noun} with negative status. Includes root hubs.{limit}</p>
-    <details><summary>usbmon events ({len(rows)})</summary>
+    <p>{failures} {noun} with negative status. Includes root hubs.{e(notice)}</p>
+    <details><summary>usbmon events ({len(shown)})</summary>
     <p>S = submit, C = complete, E = submission error. A status of s denotes a setup request.</p>
     <div class="scroll trace"><table><thead><tr><th>Time (us)</th><th>Event</th><th>Pipe</th><th>Status</th>
     <th>Bytes</th></tr></thead><tbody>{records}</tbody></table></div></details></section>"""
@@ -97,12 +122,15 @@ def async_report(audit):
 def protocol(data):
     cleared = {(r["cycle"], r.get("stall_step", r["after_step"])) for r in data.get("clear_halt", [])}
     rows = []
+    transfers_all = data["transfers"]
+    total = len(transfers_all)
+    display_limited = total > PROTOCOL_DISPLAY_LIMIT
     machine = data.get("machine")
     state_heading = "<th>Transition</th>" if machine else ""
     description = ""
     if machine:
         description = facts([("Current state", machine["current"]), ("Expected", machine["final"])])
-    for event in data["transfers"]:
+    for event in transfers_all[:PROTOCOL_DISPLAY_LIMIT]:
         key = (event["cycle"], event["step"])
         result = event["result"].upper()
         if "reply_order" in event:
@@ -124,9 +152,14 @@ def protocol(data):
         separator = ' class="cycle"' if rows and key[1] == 1 else ""
         rows.append(f"<tr{separator}><td>{e(key[0])}.{e(key[1])}</td><td>{operation}</td>{transition}"
                     + "".join(f"<td>{e(value)}</td>" for value in cells) + "</tr>")
+    notice = ""
+    if display_limited:
+        notice = (f'<p class="display-limit">HTML display is limited to the first '
+                  f'{PROTOCOL_DISPLAY_LIMIT} of {total} matched transfers. '
+                  f'protocol.json keeps the complete transcript.</p>')
     return f"""<section><h2>Protocol replay</h2>
     <p>{e(data['model'])} &nbsp;&middot;&nbsp; {e(data['id'])} &nbsp;&middot;&nbsp;
-    {e(data['cycles'])} {"session" if data['cycles'] == 1 else "sessions"}, {len(rows)} matched transfers</p>{description}
+    {e(data['cycles'])} {"session" if data['cycles'] == 1 else "sessions"}, {total} matched transfers</p>{description}{notice}
     <div class="scroll"><table class="protocol"><thead><tr><th>Step</th><th>Operation</th>{state_heading}<th>Pipe</th>
     <th>Flow</th><th>Requested</th><th>Bytes</th><th>Result</th></tr></thead>
     <tbody>{''.join(rows)}</tbody></table></div></section>"""
@@ -246,8 +279,12 @@ def render(folder, status, data, rows):
         body += ethernet(status["ethernet"])
     if status.get("protocol"):
         body += protocol(status["protocol"])
-    if rows:
-        body += transfers(rows)
+    if rows or data.get("usb_incomplete") or data.get("usb_truncated"):
+        body += transfers(rows, limit=data.get("usb_trace_limit", USB_TRACE_LIMIT),
+                          limit_reached=data.get("usb_limit_reached"),
+                          truncated=data.get("usb_truncated", False),
+                          incomplete=data.get("usb_incomplete", False),
+                          captured=data.get("usb_captured"))
     if data["events"]:
         items = "".join(f'<li>{e(event.removeprefix("KML_"))}</li>' for event in data["events"])
         body += f'<section><h2>Guest checkpoints</h2><ol>{items}</ol></section>'

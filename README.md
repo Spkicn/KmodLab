@@ -1,6 +1,6 @@
 # <img src="docs/assets/mark.svg" width="36" height="36" alt=""> KmodLab
 
-[![Version 0.14.0 beta](docs/assets/version.svg)](CHANGELOG.md)
+[![Version 0.15.0 beta](docs/assets/version.svg)](CHANGELOG.md)
 [![License GPL-2.0-only](docs/assets/license.svg)](LICENSE)
 
 Build and debug Linux kernel modules on Windows with WSL2 or on Ubuntu. KmodLab compiles your driver against a selected kernel, boots that kernel in a disposable QEMU guest and saves the results locally.
@@ -67,6 +67,12 @@ Use the final `PASS` line and exit code to determine the result. KmodLab waits f
 ![KmodLab on Ubuntu builds a module, boots a QEMU guest and collects build and serial logs for local reports.](docs/assets/architecture.svg)
 
 The first SDK takes about 600 MiB. Each extra generic kernel needs about 360 MiB. Generic guests use two virtual CPUs and 768 MiB of RAM. Each guest boots from an initramfs and powers off after the test. Your WSL or host kernel stays unchanged.
+
+## Timed and long linear USB models
+
+Linear [USB models](docs/models.md#write-a-linear-scenario) can set `device.max_transfers` up to 2048 (default 256). Add `delay_ms` to delay a bulk IN completion, or `timeout = true` to withhold a bulk IN until a matching guest cancellation arrives; any retry must be a separate explicit step. `[idle_in]` accepts matching bulk IN reads after the required sequence and leaves them pending without sending empty data. See the [timed example](examples/timed/) and [scheduling evidence](docs/models.md#interpret-the-evidence).
+
+`--usb-trace` records up to 8192 metadata-only guest usbmon events per run. Diagnostics distinguish the capture limit, actual truncation and incomplete output; see [USB transfer metadata](docs/debugging.md#record-usb-transfer-metadata).
 
 ## Run a regression suite
 

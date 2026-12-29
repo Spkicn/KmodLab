@@ -3,6 +3,7 @@
 import json
 import selectors
 import socket
+import time
 from struct import Struct, error as StructError, pack
 
 from . import __version__, async_usb
@@ -32,8 +33,9 @@ def descriptors(model):
 
 
 class Backend:
-    def __init__(self, model, work, out):
-        self.replay = Replay(model)
+    def __init__(self, model, work, out, clock=None):
+        self.clock = time.monotonic if clock is None else clock
+        self.replay = Replay(model, clock=self.clock)
         self.batch = async_usb.Batch(self.replay) if model.batch else None
         self.desc = descriptors(model)
         self.path = work / "device.sock"
@@ -42,6 +44,7 @@ class Backend:
         self.buffer = bytearray()
         self.header = SHORT
         self.configuration = 0
+        self.streams = {}
         self.endpoint = socket.socket(socket.AF_UNIX)
         try:
             self.endpoint.bind(str(self.path))
@@ -92,7 +95,28 @@ class Backend:
         self.replay.complete()
         if self.batch:
             self.batch.remove()
+        else:
+            self.replay.disconnect()
+        self.streams.clear()
         self.send(DISCONNECT)
+
+    def remaining(self):
+        deadline = self.replay.next_deadline()
+        return None if deadline is None else max(0.0, deadline - self.clock())
+
+    def service(self, now=None):
+        # Drain due monotonic deadlines; the guest selector wakes at remaining().
+        now = self.clock() if now is None else now
+        for ident, step, event in self.replay.service(now):
+            stream = self.streams.pop(ident, 0)
+            self.send(BULK, self.bulk_reply(step.endpoint, step, stream), ident)
+            self.log_event(event, step, len(step.data), f" after {event['elapsed_ms']} ms")
+
+    @staticmethod
+    def bulk_reply(ep, step, stream=0):
+        actual = 0 if step.stall else len(step.data)
+        response = DATA.pack(ep, STALL if step.stall else 0, actual, stream, 0)
+        return response + (step.data if ep & 128 and not step.stall else b"")
 
     def read(self, selector):
         chunk = self.stream.recv(65536)
@@ -127,6 +151,8 @@ class Backend:
         elif kind == RESET:
             if self.batch and self.batch.pending:
                 self.replay.fail("bus reset with pending async requests")
+            if self.replay.pending:
+                self.replay.fail("bus reset with pending timed or idle requests")
             self.configuration = 0
             self.replay.halted.clear()
         elif kind in (SET_CONFIG, GET_CONFIG):
@@ -159,20 +185,27 @@ class Backend:
         elif kind == BULK:
             ep, _, low, stream, high = DATA.unpack_from(body)
             length = low + (high << 16)
-            step = self.replay.transfer(ep, length, body[DATA.size:])
-            actual = 0 if step.stall else len(step.data)
-            response = DATA.pack(ep, STALL if step.stall else 0, actual, stream, 0)
-            response += step.data if ep & 128 else b""
+            step = self.replay.transfer(ep, length, body[DATA.size:], ident=ident)
+            response = self.bulk_reply(ep, step, stream)
             if self.batch:
                 for key, reply in self.batch.accept(ident, response):
                     self.send(BULK, reply, key)
                 print(f"Async {self.replay.cycle}.{self.replay.index} {step.label} "
                       f"pending={len(self.batch.pending)} phase={self.batch.phase}", flush=True)
+            elif ident in self.replay.pending:
+                self.streams[ident] = stream
+                self.log_event(self.replay.events[-1], step, 0, " pending")
             else:
                 self.send(BULK, response, ident)
-                self.log_transfer(step, actual)
+                self.log_transfer(step, 0 if step.stall else len(step.data))
         elif kind == CANCEL and self.batch:
             self.batch.cancel(ident)
+        elif kind == CANCEL and self.replay.model.timed:
+            cancelled = self.replay.cancel(ident)
+            if cancelled:
+                self.streams.pop(ident, None)
+                result, step, event = cancelled
+                self.log_event(event, step, 0, f" {result} cancelled")
         elif kind not in (CANCEL, DISCONNECTED):
             raise RuntimeError(f"Unsupported usbredir packet type {kind}.")
 
@@ -181,3 +214,8 @@ class Backend:
         state = f" {step.state} -> {step.target}" if step.state else ""
         print(f"Model {self.replay.cycle}.{self.replay.index} {step.label} "
               f"{pipe} {step.direction} {count} bytes{' STALL' if step.stall else ''}{state}", flush=True)
+
+    def log_event(self, event, step, count, suffix):
+        pipe = "CONTROL" if step.control else "BULK"
+        print(f"Model {event['cycle']}.{event['step']} {step.label} "
+              f"{pipe} {step.direction} {count} bytes{suffix}", flush=True)

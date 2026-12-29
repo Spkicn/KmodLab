@@ -57,11 +57,23 @@ The [launch configuration](../.vscode/launch.json) uses the [GDB/MI launcher](..
 
 ## Record USB transfer metadata
 
+Run the disposable tablet with tracing, binding checks, and no network access:
+
 ```powershell
-.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --replug --usb-trace --break-at labusb_probe
+.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-tablet --require-bound --usb-trace --offline
 ```
 
-The guest loads `usbmon` before hotplug and samples up to 256 events from all guest USB buses, including root hubs. The guest exports only the timestamp, event type, pipe, status, and transfer length. It does not export packet contents or raw request pointers. Root hub activity, in-flight requests, and the sample limit can make submission and completion counts differ.
+Use `python3 -m kmodlab` in place of `.\kmodlab.cmd` on Ubuntu. Expect `PASS`, matching `KML_TRACE_BEGIN` and `KML_TRACE_END` counts, and `8192` as the limit in both lines. The count is the number observed in that run, not the limit.
+
+The flag needs a USB target. This command exits 1 with `--usb-trace requires --model, --usb-tablet or --usb VID:PID.`
+
+```powershell
+.\kmodlab.cmd test examples/usb/kmodlab.toml --usb-trace
+```
+
+The guest loads `usbmon` before hotplug and records up to 8192 valid metadata events per run from all guest USB buses, including root hubs. That budget leaves headroom for enumeration before repeated transfer pairs; 2048 complete submission/completion pairs fit within it. The guest exports only the timestamp, event type, pipe, status, and transfer length. It does not export packet contents or raw request pointers. Root hub activity, in-flight requests, and the capture limit can make submission and completion counts differ.
+
+Reaching 8192 records is a limit event, not truncation. Truncation is recorded only if an additional valid event arrives after the cap; later events are omitted. A single framed serial output lets the host verify that every captured record arrived. `diagnostics.json` reports `usb_records` (received rows), `usb_trace_limit`, `usb_limit_reached`, `usb_truncated`, `usb_incomplete`, and the observed totals in `usb_captured` and `usb_dropped`. Missing, duplicated, out-of-order or mismatched frame lines, malformed trace markers or records, and records outside the frame mark output as incomplete instead of truncated. Legacy serial logs without frames remain readable; crossing the old 256-record mark alone is not evidence of truncation.
 
 | CSV field | Interpretation |
 | --- | --- |
@@ -80,13 +92,13 @@ Open `report.html` in the results directory. The report works offline. Expand th
 | File | Contents |
 | --- | --- |
 | `status.json` | Authoritative run status, kernel, last stage, and module digest when available. |
-| `diagnostics.json` | Checkpoints, warning or failure lines, source locations, and trace counts. |
+| `diagnostics.json` | Checkpoints, warning or failure lines, source locations, trace counts, and capture flags. |
 | `incident.json` | Recognized guest faults, module frames and a bounded serial excerpt that may include addresses. |
 | `gdb.log` | Automatic breakpoint transcript, when requested. |
 | `async.json` | Per-cycle driver counters, outstanding requests and module unload evidence for [async USB](async.md). |
 | `ethernet.json` | Expected and measured NIC counters, fault positions and interface lifecycle for Ethernet models. |
 | `protocol.json` | Matched control and bulk requests, state transitions and endpoint recovery events for model tests. |
-| `usb-trace.csv` | Captured USB metadata when records are available. |
+| `usb-trace.csv` | Captured USB metadata when records are available. No CSV is written when the run has no records. |
 | `serial.log` | Guest console output and kernel messages. |
 
 To repeat analysis on a completed local run without booting QEMU, substitute a real directory name in the command below.
@@ -98,3 +110,5 @@ To repeat analysis on a completed local run without booting QEMU, substitute a r
 The analyzer recognizes kernel panics, BUG, Oops, WARNING, guest failure markers and selected sanitizer, kmemleak and locking diagnostics. The [debug guest guide](quality.md) explains how to enable these checks. For frames such as `callback+0x8/0x20 [demo]`, it checks the saved module's SHA-256, identifies the function's ELF section, and resolves the offset using `objdump` and `addr2line`. Only frames explicitly attributed to the tested module are mapped. Ambiguous symbols, out-of-range offsets, missing debug data, or an unmatched module remain unresolved. A stack location is evidence for investigation and does not establish the root cause.
 
 Reanalysis rebuilds derived files and preserves the original run status. A report for an older run can therefore display a warning that an earlier version missed. Re-run the test to apply the current pass/fail rules.
+
+The USB transfers section shows every received trace row and labels the same limit, truncation, and incomplete-output states as `diagnostics.json`. Protocol replay keeps all matched transfers in `protocol.json`, but the HTML table displays at most the first 2048 rows and states the displayed and total counts when the view is limited.

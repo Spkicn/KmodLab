@@ -1,0 +1,32 @@
+[device]
+name = "Timed bulk transfers"
+id = "f055:0009"
+endpoints = [0x01, 0x82]
+max_transfers = 16
+
+[idle_in]
+endpoint = 0x82
+length = 64
+max_pending = 32
+
+[[step]]
+label = "Open"
+endpoint = 0x01
+data = "4f 50 45 4e"
+
+[[step]]
+label = "Delayed ready"
+endpoint = 0x82
+delay_ms = 150
+data = "52 45 41 44 59"
+
+[[step]]
+label = "Withheld reply"
+endpoint = 0x82
+timeout = true
+data = "41 47 41 49 4e"
+
+[[step]]
+label = "Retry reply"
+endpoint = 0x82
+data = "41 47 41 49 4e"
